@@ -64,19 +64,20 @@ function PartnerStockContent() {
     const nextValue = !item.inStock;
     setError("");
     setSynced(false);
-    setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, inStock: nextValue } : entry));
-    if (item.inventoryId && supabase) {
-      const { error: updateError } = await supabase.from("pharmacy_inventory").update({ in_stock: nextValue, updated_at: new Date().toISOString() }).eq("id", item.inventoryId);
-      if (updateError) {
-        setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, inStock: item.inStock } : entry));
-        setError("Could not sync this change. Please try again.");
-        return;
-      }
+    if (item.inventoryId && token !== "demo-peshawar") {
+      const response = await fetch("/api/partner/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, inventoryId: item.inventoryId, inStock: nextValue }),
+      });
+      if (!response.ok) { setError("Could not sync this change. Please try again."); return; }
+      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, inStock: nextValue } : entry));
       setSynced(true);
-    } else {
-      setSynced(true);
+      return;
     }
-  }, []);
+    setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, inStock: nextValue } : entry));
+    setSynced(true);
+  }, [token]);
 
   return (
     <main className="min-h-screen bg-slate-950 px-4 pb-12 pt-5 text-slate-100 sm:px-6">
