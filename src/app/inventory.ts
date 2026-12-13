@@ -8,18 +8,19 @@ export type Category = "all" | "fever" | "antibiotic" | "stomach" | "diabetes";
 export type Medicine = { id: string; brand: string; formula: string; pack: string; category: string; mrp: number | null; nameUr?: string | null; imageUrl?: string | null };
 export type Pharmacy = {
   id: string; name: string; neighborhood: string; coordinates: Coordinates | null; address?: string;
+  city?: string; verified?: boolean;
   whatsapp: string | null; opens: string | null; closes: string | null;
   lastSyncedAt?: string | null; rating?: number; reviewCount?: number; recentTags?: ReviewTag[];
 };
 export type Listing = { id: string; medicine: Medicine; pharmacy: Pharmacy; inStock: boolean; price: number | null; unreported?: boolean };
-export type BasketLine = { medicine: Medicine; quantity: number };
+export type ChecklistLine = { medicine: Medicine; quantity: number };
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 export const supabase = url && key ? createClient(url, key) : null;
 
 type PharmacyRow = {
-  id: string; name: string; neighborhood: string; address: string; lat: number; lng: number;
+  id: string; name: string; neighborhood: string; address: string; city: string; is_verified: boolean; lat: number; lng: number;
   whatsapp_number: string | null; open_time: string | null; close_time: string | null;
   last_synced_at: string | null; location_confirmed: boolean;
 };
@@ -27,11 +28,36 @@ type InventoryRow = {
   id: string; pharmacy_id: string; medicine_id: string; in_stock: boolean; listed_price_pkr: number | null;
 };
 type ReviewRow = { pharmacy_id: string; rating: number; review_count: number; recent_tags: ReviewTag[] };
+const publicStoreColumns = "id, name, neighborhood, address, city, is_verified, lat, lng, whatsapp_number, open_time, close_time, last_synced_at, location_confirmed";
+
+function listedPrice(value: number | string | null | undefined) {
+  if (value == null || (typeof value === "string" && !value.trim())) return null;
+  const price = Number(value);
+  return Number.isFinite(price) && price >= 0 ? price : null;
+}
+
+function toMedicine(row: CatalogMedicine): Medicine {
+  return {
+    id: row.id, brand: row.brand_name, formula: row.generic_formula, pack: row.pack_size,
+    category: row.category, mrp: listedPrice(row.drap_mrp_pkr), nameUr: row.name_ur, imageUrl: row.image_url,
+  };
+}
+
+function toPharmacy(store: PharmacyRow, rating?: ReviewRow): Pharmacy {
+  return {
+    id: store.id, name: store.name, neighborhood: store.neighborhood, address: store.address,
+    city: store.city, verified: store.is_verified,
+    coordinates: store.location_confirmed ? { lat: store.lat, lng: store.lng } : null,
+    whatsapp: whatsappNumber(store.whatsapp_number),
+    opens: store.open_time?.slice(0, 5) ?? null, closes: store.close_time?.slice(0, 5) ?? null,
+    lastSyncedAt: store.last_synced_at, rating: rating?.rating, reviewCount: rating?.review_count, recentTags: rating?.recent_tags,
+  };
+}
 
 export async function readInventory(client: NonNullable<typeof supabase>) {
   const [stores, catalog, rows] = await Promise.all([
     allRows((from, to) => client.from("pharmacies")
-      .select("id, name, neighborhood, address, lat, lng, whatsapp_number, open_time, close_time, last_synced_at, location_confirmed")
+      .select(publicStoreColumns)
       .eq("city", "Peshawar").eq("status", "active").order("name").order("id").range(from, to)
       .overrideTypes<PharmacyRow[], { merge: false }>()),
     allRows((from, to) => client.from("medicines").select(catalogColumns).order("brand_name").order("id").range(from, to)
@@ -53,25 +79,70 @@ export async function readInventory(client: NonNullable<typeof supabase>) {
   }
 
   const byPair = new Map(rows.map((row) => [`${row.pharmacy_id}/${row.medicine_id}`, row]));
-  const medicines = catalog.map((row): Medicine => ({
-    id: row.id, brand: row.brand_name, formula: row.generic_formula, pack: row.pack_size,
-    category: row.category, mrp: row.drap_mrp_pkr, nameUr: row.name_ur, imageUrl: row.image_url,
-  }));
+  const medicines = catalog.map(toMedicine);
   return stores.flatMap((store): Listing[] => {
-    const rating = ratings.get(store.id);
-    const pharmacy: Pharmacy = {
-      id: store.id, name: store.name, neighborhood: store.neighborhood, address: store.address,
-      coordinates: store.location_confirmed ? { lat: store.lat, lng: store.lng } : null,
-      whatsapp: whatsappNumber(store.whatsapp_number),
-      opens: store.open_time?.slice(0, 5) ?? null, closes: store.close_time?.slice(0, 5) ?? null,
-      lastSyncedAt: store.last_synced_at, rating: rating?.rating, reviewCount: rating?.review_count, recentTags: rating?.recent_tags,
-    };
+    const pharmacy = toPharmacy(store, ratings.get(store.id));
     return medicines.map((medicine) => {
       const id = `${pharmacy.id}/${medicine.id}`;
       const row = byPair.get(id);
-      return { id, pharmacy, medicine, inStock: row?.in_stock === true, price: row?.listed_price_pkr ?? null, unreported: !row };
+      return { id, pharmacy, medicine, inStock: row?.in_stock === true, price: listedPrice(row?.listed_price_pkr), unreported: !row };
     });
   });
+}
+
+function pharmacySlug(name: string) {
+  return name.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 80).replace(/-+$/, "");
+}
+
+export function pharmacyHref(pharmacy: Pick<Pharmacy, "name" | "id">) {
+  const name = pharmacySlug(pharmacy.name);
+  return `/pharmacy/${encodeURIComponent(name ? `${name}--${pharmacy.id}` : pharmacy.id)}`;
+}
+
+export type Storefront = { pharmacy: Pharmacy; listings: Listing[]; demo?: boolean };
+type StorefrontRow = InventoryRow & { medicines: CatalogMedicine | CatalogMedicine[] | null };
+const pharmacyIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+export async function readStorefront(slug: string): Promise<Storefront | null> {
+  if (!slug || slug.length > 160) return null;
+  const routeId = slug.split("--").at(-1) ?? slug;
+  const client = supabase;
+  if (!client) {
+    const pharmacy = demoPharmacies.find((store) => store.id === routeId || pharmacySlug(store.name) === pharmacySlug(slug));
+    return pharmacy ? { pharmacy, listings: demoListings.filter((item) => item.pharmacy.id === pharmacy.id), demo: true } : null;
+  }
+
+  let id = routeId;
+  if (!pharmacyIdPattern.test(id)) {
+    const name = pharmacySlug(slug);
+    if (!name) return null;
+    const stores = await allRows((from, to) => client.from("pharmacies").select("id, name")
+      .eq("status", "active").order("id").range(from, to));
+    const matches = stores.filter((store) => pharmacySlug(store.name) === name);
+    if (matches.length !== 1) return null;
+    id = matches[0].id;
+  }
+  const { data: store, error } = await client.from("pharmacies").select(publicStoreColumns)
+    .eq("id", id).eq("status", "active").maybeSingle().overrideTypes<PharmacyRow, { merge: false }>();
+  if (error) throw error;
+  if (!store) return null;
+
+  const [rows, summary] = await Promise.all([
+    allRows((from, to) => client.from("pharmacy_inventory")
+      .select(`id, medicine_id, pharmacy_id, in_stock, listed_price_pkr, medicines!inner(${catalogColumns})`)
+      .eq("pharmacy_id", store.id).order("id").range(from, to).overrideTypes<StorefrontRow[], { merge: false }>()),
+    client.from("pharmacy_review_summary").select("pharmacy_id, rating, review_count, recent_tags")
+      .eq("pharmacy_id", store.id).maybeSingle().overrideTypes<ReviewRow, { merge: false }>(),
+  ]);
+  const pharmacy = toPharmacy(store, summary.data ?? undefined);
+  const listings = rows.flatMap((row): Listing[] => {
+    const medicine = Array.isArray(row.medicines) ? row.medicines[0] : row.medicines;
+    return medicine ? [{
+      id: row.id, pharmacy, medicine: toMedicine(medicine), inStock: row.in_stock === true, price: listedPrice(row.listed_price_pkr),
+    }] : [];
+  }).sort((a, b) => Number(b.inStock) - Number(a.inStock) || a.medicine.brand.localeCompare(b.medicine.brand));
+  return { pharmacy, listings };
 }
 
 function whatsappNumber(value: string | null) {
@@ -113,13 +184,20 @@ export function directionsUrl({ lat, lng }: Coordinates) {
   return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
 }
 
+export function pharmacyDirectionsUrl(pharmacy: Pharmacy) {
+  if (pharmacy.coordinates) return directionsUrl(pharmacy.coordinates);
+  if (!pharmacy.address?.trim()) return null;
+  const destination = [pharmacy.name, pharmacy.address, pharmacy.city, "Pakistan"].filter(Boolean).join(", ");
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`;
+}
+
 export function priceCheck({ price, medicine }: Listing) {
   if (price === null || medicine.mrp === null) return "unknown";
   return price <= medicine.mrp ? "within" : "above";
 }
 
-export function rankPharmacies(listings: Listing[], basket: BasketLine[], distances: Map<string, number>) {
-  if (!basket.length) return [];
+export function rankPharmacies(listings: Listing[], checklist: ChecklistLine[], distances: Map<string, number>) {
+  if (!checklist.length) return [];
 
   const stock = new Map<string, { pharmacy: Pharmacy; medicines: Map<string, Listing> }>();
   for (const listing of listings) {
@@ -130,12 +208,12 @@ export function rankPharmacies(listings: Listing[], basket: BasketLine[], distan
   }
 
   return Array.from(stock.values()).flatMap(({ pharmacy, medicines }) => {
-    const available = basket.flatMap((line) => {
+    const available = checklist.flatMap((line) => {
       const listing = medicines.get(line.medicine.id);
       return listing ? [{ line, listing }] : [];
     });
     if (!available.length) return [];
-    const missing = basket.filter(({ medicine }) => !medicines.has(medicine.id));
+    const missing = checklist.filter(({ medicine }) => !medicines.has(medicine.id));
     const total = available.every(({ listing }) => listing.price !== null)
       ? available.reduce((sum, { line, listing }) => sum + Math.round((listing.price ?? 0) * 100) * line.quantity, 0) / 100
       : null;
@@ -154,7 +232,7 @@ export function shareListingUrl({ pharmacy, medicine, price, inStock, unreported
   const amount = (value: number | null) => value === null
     ? en ? "Not listed" : "درج نہیں"
     : `PKR ${formatPkr(value)}`;
-  const location = [pharmacy.name, pharmacy.address ?? pharmacy.neighborhood, "Peshawar"].filter(Boolean);
+  const location = [pharmacy.name, pharmacy.address ?? pharmacy.neighborhood, pharmacy.city ?? "Peshawar"].filter(Boolean);
   const text = [
     `DawaiRadar · ${!en && medicine.nameUr ? medicine.nameUr : medicine.brand}`,
     `${medicine.formula} · ${medicine.pack}`,
@@ -171,7 +249,7 @@ export function shareListingUrl({ pharmacy, medicine, price, inStock, unreported
 }
 
 export function pickupUrl(offer: ReturnType<typeof rankPharmacies>[number], coordinates: Coordinates | null) {
-  const itemLine = ({ medicine, quantity }: BasketLine) =>
+  const itemLine = ({ medicine, quantity }: ChecklistLine) =>
     `- ${quantity}x ${medicine.brand} (${medicine.formula} · ${medicine.pack})`;
   const text = [
     `Express pickup — ${offer.pharmacy.name}`,

@@ -13,6 +13,16 @@ export function useStockClock() {
   return useSyncExternalStore(subscribe, () => Math.floor(Date.now() / 15_000) * 15_000, () => null);
 }
 
+const karachiTime = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Karachi", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+export function pakistanMinutes(now: number | null) {
+  if (now === null) return null;
+  const [hour, minute] = karachiTime.format(now).split(":").map(Number);
+  return hour * 60 + minute;
+}
+
 export function StockTrust({ synced, now, language }: { synced: string | null; now: number | null; language: Language }) {
   if (now === null) return null;
   const timestamp = synced === null ? NaN : Date.parse(synced);

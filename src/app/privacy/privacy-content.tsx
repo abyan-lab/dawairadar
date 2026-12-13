@@ -18,8 +18,8 @@ export function PrivacyContent() {
     ],
     [
       tr("Location and pickup", "مقام اور پک اَپ"),
-      tr("With your permission, your browser uses your location to sort pharmacy results. DawaiRadar keeps your location and basket in the current page. Opening an Express Pickup draft shares the selected medicines and, when enabled, your map pin with WhatsApp. You can review the draft before sending it. This browser stores a pickup review link that expires after seven days.",
-        "آپ کی اجازت سے براؤزر قریبی اسٹورز دکھانے کے لیے آپ کا مقام استعمال کرتا ہے۔ آپ کا مقام اور ادویات کی لسٹ اسی صفحے پر رہتے ہیں۔ واٹس ایپ کا مسودہ کھولنے پر منتخب ادویات اور، اگر فعال ہو، مقام کا پن واٹس ایپ کو ملتا ہے۔ بھیجنے سے پہلے مسودہ دیکھ سکتے ہیں۔ براؤزر پک اَپ پر رائے دینے کا لنک محفوظ کرتا ہے جو سات دن بعد ختم ہو جاتا ہے۔"),
+      tr("With your permission, your browser uses your location to sort pharmacy results. You can also search by neighborhood. DawaiRadar keeps your location and Prescription Checklist in the current page. Opening an Express Pickup draft shares the selected medicines and, when enabled, your map pin with WhatsApp. You can review the draft before sending it. This browser stores a pickup review link that expires after seven days.",
+        "آپ کی اجازت سے براؤزر قریبی اسٹورز دکھانے کے لیے آپ کا مقام استعمال کرتا ہے۔ آپ محلے کے نام سے بھی تلاش کر سکتے ہیں۔ آپ کا مقام اور نسخے کی فہرست اسی صفحے پر رہتے ہیں۔ واٹس ایپ کا مسودہ کھولنے پر منتخب ادویات اور، اگر فعال ہو، مقام کا پن واٹس ایپ کو ملتا ہے۔ بھیجنے سے پہلے مسودہ دیکھ سکتے ہیں۔ براؤزر پک اَپ پر رائے دینے کا لنک محفوظ کرتا ہے جو سات دن بعد ختم ہو جاتا ہے۔"),
     ],
     [
       tr("Pharmacy inquiries", "اسٹور سے رابطہ"),

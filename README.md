@@ -20,7 +20,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` for live patient inventory. Apply [the city requests migration](supabase/migrations/20261213_city_requests.sql) to the existing Supabase database before deploying the city request form. Requests record only the selected city and submission time.
 
-Live location requires HTTPS or localhost. Pickup uses the pharmacy’s WhatsApp number from Supabase. The basket compares each available pack’s listed price with its stored DRAP ceiling. Missing listed prices are left for the pharmacy to confirm.
+Live location requires HTTPS or localhost. Pickup uses the pharmacy’s WhatsApp number from Supabase. The Prescription Checklist compares each available pack’s listed price with its stored DRAP ceiling. Missing listed prices are left for the pharmacy to confirm.
 
 ## Release 2.2
 
@@ -35,6 +35,10 @@ Reference photos use HTTPS pack-photo URLs. Patient review ratings summarize sub
 Apply [the Release 2.2.1 migration](supabase/migrations/20261213130000_release_2_2_1.sql) to enable nationwide city votes and issue missing partner tokens for already active pharmacies. The support desk links to `/partner` and `abyanuddin92@gmail.com` by default. Set the optional `NEXT_PUBLIC_SUPPORT_WHATSAPP_NUMBER` to the official international number before building to switch the onboarding link to WhatsApp.
 
 The patient catalog shows reported in-stock packs first. Packs without a stock report display “Call to Confirm”. The founder's seed action marks three catalog packs in stock for the selected active pharmacy. Use it only for confirmed stock.
+
+## Release 2.2.2
+
+Public pharmacy profiles open from patient search results. They use the public pharmacy ID and a name-derived slug, so no database migration is needed beyond the existing releases. The profile shows medicines the pharmacy has published, including those reported out of stock.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 

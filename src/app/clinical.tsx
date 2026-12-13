@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
-import { Mail, MessageCircle, Store, X } from "lucide-react";
+import { ArrowLeft, House, Mail, MessageCircle, Store, X } from "lucide-react";
 import { DawaiRadarLogo } from "./dawairadar-logo";
 import type { Language } from "./patient-copy";
 import { drapIndex, founderEmail, launchStatus, serviceName, supportWhatsApp } from "./service-details";
@@ -62,9 +62,14 @@ export function ClinicalHeader({ partnerLink = false }: { partnerLink?: boolean 
         <button type="button" lang="en" aria-pressed={language === "en"} onClick={() => setLanguage("en")}>English</button>
         <button type="button" lang="ur" aria-pressed={language === "ur"} onClick={() => setLanguage("ur")}>اردو</button>
       </div>
-      {partnerLink && <Link href="/partner" dir={dir} className="order-3 inline-flex min-h-12 w-full items-center gap-2 font-semibold text-slate-600 hover:text-emerald-800 sm:order-1 sm:ms-auto sm:w-auto">
-        <Store size={18} aria-hidden="true" />{tr("Pharmacist portal", "فارماسسٹ پورٹل")}
-      </Link>}
+      <nav dir={dir} aria-label={tr("Main navigation", "مرکزی مینو")} className="order-3 flex w-full flex-wrap items-center gap-x-4 sm:order-1 sm:ms-auto sm:w-auto">
+        <Link href="/" aria-current={partnerLink ? "page" : undefined} className="nav-link">
+          <House size={18} aria-hidden="true" />{tr("Home", "ہوم")}
+        </Link>
+        {partnerLink && <Link href="/partner" className="nav-link">
+          <Store size={18} aria-hidden="true" />{tr("Pharmacist portal", "فارماسسٹ پورٹل")}
+        </Link>}
+      </nav>
     </div>
   </header>;
 }
@@ -110,8 +115,15 @@ export function ClinicalFooter({ children }: { children?: ReactNode }) {
 }
 
 export function ClinicalShell({ children }: { children?: ReactNode }) {
-  const { language, dir } = useClinicalLanguage();
-  return <main lang={language} dir={dir} className="patient-page"><ClinicalHeader /><div className="patient-width grow py-7 sm:py-10">{children}</div><ClinicalFooter /></main>;
+  const { language, dir, tr } = useClinicalLanguage();
+  return <main lang={language} dir={dir} className="patient-page">
+    <ClinicalHeader />
+    <div className="patient-width grow py-5 sm:py-7">
+      <Link href="/" className="button button-outlined mb-5"><ArrowLeft className="rtl:rotate-180" size={18} aria-hidden="true" />{tr("Back to Home", "ہوم پر واپس جائیں")}</Link>
+      {children}
+    </div>
+    <ClinicalFooter />
+  </main>;
 }
 
 export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {

@@ -67,7 +67,20 @@ body {
   background: white;
 }
 
-.basket-icon {
+.nav-link {
+  display: inline-flex;
+  min-height: 3rem;
+  align-items: center;
+  gap: .4rem;
+  color: #475569;
+  font-weight: 650;
+}
+
+.nav-link[aria-current="page"], .nav-link:hover {
+  color: #047857;
+}
+
+.checklist-icon {
   display: grid;
   width: 2.5rem;
   height: 2.5rem;
@@ -307,7 +320,7 @@ body {
 .pill-out { background: #ffe4e6; color: #9f1239; }
 .pill-neutral { background: #f1f5f9; color: #334155; }
 
-.basket-bar {
+.checklist-bar {
   position: sticky;
   z-index: 10;
   bottom: 0;
@@ -316,10 +329,24 @@ body {
   background: white;
   padding-bottom: env(safe-area-inset-bottom);
   box-shadow: 0 -5px 24px rgb(15 23 42 / 7%);
+  animation: checklist-in 200ms ease-out;
+}
+
+.checklist-bar .button {
+  font-size: 1rem;
+}
+
+@keyframes checklist-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .checklist-bar { animation: none; }
 }
 
 @media (max-width: 24rem) {
-  .basket-bar .basket-icon { display: none; }
+  .checklist-bar .checklist-icon { display: none; }
 }
 
 .patient-page {
@@ -328,7 +355,7 @@ body {
   flex-direction: column;
 }
 
-.basket-drawer {
+.checklist-drawer {
   position: fixed;
   inset: auto 0 0;
   width: min(100%, 44rem);
@@ -344,11 +371,11 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-.basket-drawer::backdrop {
+.checklist-drawer::backdrop {
   background: rgb(15 23 42 / 45%);
 }
 
-.basket-heading {
+.checklist-heading {
   position: sticky;
   z-index: 1;
   top: 0;

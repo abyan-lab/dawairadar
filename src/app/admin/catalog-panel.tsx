@@ -64,7 +64,8 @@ export function CatalogPanel({ pin }: { pin: string }) {
       <label className="clinical-label">{tr("Search catalog", "کیٹلاگ میں تلاش کریں")}<input type="search" className="clinical-input" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
       {error && <p role="alert" className="mt-3 text-rose-800">{tr("Could not load medicines.", "ادویات لوڈ نہیں ہو سکیں۔")}</p>}
       <ul className="mt-3 divide-y divide-slate-200">{visible.map((medicine) => <li key={medicine.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-        <div className="flex items-center gap-3"><MedicinePhoto src={medicine.image_url} alt="" /><div>
+        <div className="flex items-center gap-3"><MedicinePhoto src={medicine.image_url} alt="" pack={medicine.pack_size}
+          description={`${medicine.brand_name} ${medicine.generic_formula}`} /><div>
           <bdi className="block font-bold">{medicine.brand_name}{medicine.name_ur ? ` · ${medicine.name_ur}` : ""}</bdi>
           <bdi className="block text-sm text-slate-600">{medicine.generic_formula} · {medicine.pack_size}</bdi>
           {medicine.drap_mrp_pkr !== null && <bdi className="text-sm text-slate-600">PKR {formatPkr(medicine.drap_mrp_pkr)}</bdi>}
