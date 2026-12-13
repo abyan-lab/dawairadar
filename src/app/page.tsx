@@ -1,31 +1,35 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import Link from "next/link";
 import {
-  Activity, ArrowUpRight, Check, ChevronDown, Clock3, Droplet, LayoutGrid, LocateFixed,
-  MapPin, MessageSquare, Navigation, Pill, Plus, Search, ShieldCheck, Star, Store, Utensils,
+  Activity, Check, ChevronDown, Clock3, Droplet, LayoutGrid, LocateFixed,
+  MapPin, MessageCircle, MessageSquare, Navigation, Pill, Plus, Search, ShieldCheck, Star, Store, Utensils,
 } from "lucide-react";
 import {
-  categoryFor, demoListings, directionsUrl, distanceKm, formatPkr, isOpenAt, priceCheck, readInventory, supabase,
+  categoryFor, demoListings, directionsUrl, distanceKm, formatPkr, isOpenAt, priceCheck, readInventory, shareListingUrl, supabase,
   type BasketLine, type Category, type Coordinates, type Listing, type Medicine,
 } from "./inventory";
 import { MedicineBasket } from "./medicine-basket";
-import { areaLabel, cities, copy, type City } from "./patient-copy";
-import { ClinicalHeader, jsonRequest, useClinicalLanguage } from "./clinical";
+import { areaLabel, cities, copy } from "./patient-copy";
+import { ClinicalFooter, ClinicalHeader, jsonRequest, useClinicalLanguage } from "./clinical";
+import { cityKey, expansionCities, expansionCityLabel, requestCityName } from "./city-requests";
 import { MedicinePhoto } from "./medicine-photo";
 import { PatientFeedback, usePendingPickups, type FeedbackTarget } from "./patient-feedback";
 import { reviewLabel } from "./review-copy";
 import { StockTrust, useStockClock } from "./trust";
+import { launchStatus, serviceName } from "./service-details";
 
 const categories = [
   { id: "all", icon: LayoutGrid }, { id: "fever", icon: Activity }, { id: "antibiotic", icon: Pill },
   { id: "stomach", icon: Utensils }, { id: "diabetes", icon: Droplet },
 ] as const;
-const cityOptions = Object.keys(cities) as City[];
+const cityOptions = Object.keys(expansionCities);
+const popularSearches = [
+  ["Panadol", "پیناڈول"], ["Augmentin", "اگمنٹن"], ["Risek", "رائزک"], ["Insulin", "انسولین"], ["Brufen", "بروفن"],
+] as const;
 const urduTerms: Record<string, string> = {
   panadol: "پیناڈول پیناڈال", paracetamol: "پیراسیٹامول پیراسیٹامال", augmentin: "اگمنٹن آگمینٹن",
-  brufen: "بروفن", risek: "رائزک", glucophage: "گلوکوفیج",
+  brufen: "بروفن", risek: "رائزک", glucophage: "گلوکوفیج", insulin: "انسولین",
 };
 
 const karachiTime = new Intl.DateTimeFormat("en-GB", {
@@ -60,9 +64,11 @@ export default function Home() {
   const [area, setArea] = useState("");
   const [inStockOnly, setInStockOnly] = useState(false);
   const [openOnly, setOpenOnly] = useState(false);
-  const [city, setCity] = useState<City>("Peshawar");
-  const [requestedCities, setRequestedCities] = useState<City[]>([]);
-  const [request, setRequest] = useState<{ city: City; state: "requesting" | "requestError" } | null>(null);
+  const [city, setCity] = useState("");
+  const [otherCity, setOtherCity] = useState("");
+  const [requestedCities, setRequestedCities] = useState<string[]>([]);
+  const [request, setRequest] = useState<{ city: string; state: "requesting" | "requestError" } | null>(null);
+  const [paging, setPaging] = useState<{ filter: string; limit: number }>({ filter: "", limit: 24 });
   const [coordinates, setCoordinates] = useState<Coordinates | null>(null);
   const [gpsStatus, setGpsStatus] = useState<"locating" | "gpsUnsupported" | "gpsDenied" | "gpsError" | null>(null);
   const [basket, setBasket] = useState<BasketLine[]>([]);
@@ -77,6 +83,8 @@ export default function Home() {
   const { listings, source } = inventory;
   const demo = source === "preview";
   const t = copy[language];
+  const requestedCity = requestCityName(city === "other" ? otherCity : city);
+  const requestedCityKey = requestedCity ? cityKey(requestedCity) : "";
 
   useEffect(() => {
     const client = supabase;
@@ -139,16 +147,19 @@ export default function Home() {
   }, [trimmedQuery]);
 
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = trimmedQuery.toLowerCase();
     const matches = listings.filter((item) =>
       (!needle || searchableText(item).includes(needle))
       && (category === "all" || categoryFor(item.medicine) === category)
       && (!activeArea || item.pharmacy.neighborhood === activeArea)
-      && (!inStockOnly || item.inStock)
+      && (!inStockOnly || item.inStock === true)
       && (!openOnly || isOpenAt(item.pharmacy, nowMinutes) === true));
-    if (coordinates) matches.sort((a, b) => (distances.get(a.pharmacy.id) ?? Infinity) - (distances.get(b.pharmacy.id) ?? Infinity));
+    matches.sort((a, b) => Number(b.inStock) - Number(a.inStock)
+      || (distances.get(a.pharmacy.id) ?? Infinity) - (distances.get(b.pharmacy.id) ?? Infinity));
     return matches;
-  }, [activeArea, category, coordinates, distances, inStockOnly, listings, nowMinutes, openOnly, query]);
+  }, [activeArea, category, distances, inStockOnly, listings, nowMinutes, openOnly, trimmedQuery]);
+  const filterKey = JSON.stringify([trimmedQuery, category, activeArea, inStockOnly, openOnly]);
+  const limit = paging.filter === filterKey ? paging.limit : 24;
   const quantities = useMemo(() => new Map(basket.map(({ medicine, quantity }) => [medicine.id, quantity])), [basket]);
 
   function changeQuantity(medicine: Medicine, change: number) {
@@ -184,16 +195,14 @@ export default function Home() {
   }
 
   async function requestCity() {
-    if (city === "Peshawar" || request?.state === "requesting" || requestedCities.includes(city)) return;
-    setRequest({ city, state: "requesting" });
+    if (!requestedCity || request?.state === "requesting" || requestedCities.includes(requestedCityKey)) return;
+    setRequest({ city: requestedCityKey, state: "requesting" });
     try {
-      if (!supabase) throw new Error("City requests require Supabase");
-      const { error } = await supabase.from("city_requests").insert({ city });
-      if (error) throw error;
-      setRequestedCities((current) => [...current, city]);
+      await jsonRequest("/api/patient", "POST", { action: "city_request", city: requestedCity });
+      setRequestedCities((current) => [...current, requestedCityKey]);
       setRequest(null);
     } catch {
-      setRequest({ city, state: "requestError" });
+      setRequest({ city: requestedCityKey, state: "requestError" });
     }
   }
 
@@ -212,40 +221,46 @@ export default function Home() {
     <main className="patient-page" lang={language} dir={dir}>
       <ClinicalHeader partnerLink />
 
-      <div className="patient-width">
+      <div className="patient-width pb-9">
         <section className="patient-hero">
           <div className="min-w-0">
             <span className={`pill ${source === "live" ? "pill-stock" : "pill-neutral"}`} role="status"><span className="h-2 w-2 rounded-full bg-current" />{t[source]}</span>
             <h1 className="mt-3 text-[2rem] leading-[1.12] font-bold tracking-tight sm:mt-4 sm:text-5xl lg:text-6xl">
-              {t.title}<br /><span className="text-emerald-700">{t.accent}</span>
+              {serviceName[language]}
             </h1>
+            <p className="mt-3 text-lg font-bold text-emerald-800">{launchStatus[language]}</p>
             <p className="mt-3 max-w-132 leading-relaxed text-slate-600 sm:mt-4 sm:text-lg">{t.intro}</p>
           </div>
           <div className="location-panel">
             <div className="flex items-center justify-between gap-3">
-              <label htmlFor="city-selector" className="flex items-center gap-2 font-bold"><MapPin size={20} className="text-emerald-700" aria-hidden="true" />{t.city}</label>
-              <span className="text-sm font-medium text-slate-600">{t.currentCity} · {language === "ur" ? cities.Peshawar : "Peshawar"}</span>
+              <label htmlFor="city-selector" className="flex items-center gap-2 font-bold"><MapPin size={20} className="text-emerald-700" aria-hidden="true" />{tr("Request Your City", "اپنے شہر کی درخواست دیں")}</label>
+              <span className="pill pill-stock">{tr("Peshawar live", `${cities.Peshawar} میں فعال`)}</span>
             </div>
             <div className="select-wrap mt-2.5">
-              <select id="city-selector" value={city} onChange={(event) => setCity(event.target.value as City)}>
-                {cityOptions.map((name) => <option key={name} value={name}>{language === "ur" ? cities[name] : name}{name === "Peshawar" ? "" : ` · ${t.comingSoon}`}</option>)}
+              <select id="city-selector" value={city} onChange={(event) => setCity(event.target.value)}>
+                <option value="">{tr("Choose your city", "اپنا شہر منتخب کریں")}</option>
+                {cityOptions.map((name) => <option key={name} value={name}>{expansionCityLabel(name, language)}</option>)}
+                <option value="other">{tr("Other city", "کوئی اور شہر")}</option>
               </select>
               <ChevronDown size={18} aria-hidden="true" />
             </div>
-            {city !== "Peshawar" && (
+            {city && (
               <div className="mt-2">
-                {requestedCities.includes(city) ? <p role="status" className="text-sm font-semibold text-emerald-800">{t.requested}</p> : (
-                  <button type="button" className="button button-outlined w-full" disabled={request?.state === "requesting"} onClick={() => void requestCity()}>
-                    {request?.state === "requesting" ? t.requesting : t.request}
+                {city === "other" && <label className="clinical-label mb-2">{tr("City name", "شہر کا نام")}
+                  <input className="clinical-input" maxLength={80} dir="auto" value={otherCity} onChange={(event) => setOtherCity(event.target.value)} />
+                </label>}
+                {requestedCities.includes(requestedCityKey) ? <p role="status" className="text-sm font-semibold text-emerald-800">{t.requested}</p> : (
+                  <button type="button" className="button button-outlined w-full" disabled={!requestedCity || request?.state === "requesting"} onClick={() => void requestCity()}>
+                    {request?.state === "requesting" ? t.requesting : tr("Submit City Vote", "شہر کے لیے ووٹ دیں")}
                   </button>
                 )}
-                {request?.city === city && request.state === "requestError" && <p role="status" className="mt-2 text-sm text-rose-800">{t.requestError}</p>}
+                {request?.city === requestedCityKey && request.state === "requestError" && <p role="status" className="mt-2 text-sm text-rose-800">{t.requestError}</p>}
               </div>
             )}
             <button type="button" className="button button-primary mt-3 w-full" onClick={toggleLocation} disabled={gpsStatus === "locating"} aria-pressed={!!coordinates}>
               <LocateFixed size={20} aria-hidden="true" />{t[gpsStatus === "locating" ? gpsStatus : coordinates ? "gpsOff" : "gps"]}
             </button>
-            {(gpsStatus && gpsStatus !== "locating" || coordinates) && <p role="status" className="mt-2 text-sm text-slate-700">{gpsStatus ? t[gpsStatus] : t.gpsOn}</p>}
+            {(gpsStatus && gpsStatus !== "locating" || coordinates) && <p role="status" className="mt-2 text-sm text-slate-700">{gpsStatus ? t[gpsStatus] : tr("In-stock results first, nearest within each group.", "دستیاب ادویات پہلے، ہر گروپ میں قریبی اسٹور پہلے۔")}</p>}
           </div>
         </section>
 
@@ -254,6 +269,12 @@ export default function Home() {
           <div className="search-field mt-2">
             <Search size={22} aria-hidden="true" />
             <input id="medicine-search" type="search" dir="auto" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} placeholder={t.placeholder} />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label={tr("Popular searches", "عام تلاشیں")}>
+            <span className="text-sm font-semibold text-slate-600">{tr("Popular searches", "عام تلاشیں")}</span>
+            {popularSearches.map(([english, urdu]) => <button key={english} type="button" className="button button-outlined popular-search text-sm"
+              aria-pressed={trimmedQuery.toLowerCase() === english.toLowerCase() || trimmedQuery === urdu}
+              onClick={() => { setQuery(tr(english, urdu)); setCategory("all"); }}>{tr(english, urdu)}</button>)}
           </div>
           <h2 className="mt-5 mb-2.5 font-bold">{t.category}</h2>
           <div className="category-grid">
@@ -279,7 +300,7 @@ export default function Home() {
               </select>
               <ChevronDown size={18} aria-hidden="true" />
             </div>
-            <button type="button" className="button button-outlined" aria-pressed={inStockOnly} onClick={() => setInStockOnly(!inStockOnly)}><Check size={18} aria-hidden="true" />{t.inStockOnly}</button>
+            <button type="button" className="button button-outlined stock-toggle" aria-pressed={inStockOnly} onClick={() => setInStockOnly((current) => !current)}>{inStockOnly && <Check size={18} aria-hidden="true" />}{t.inStockOnly}</button>
             <button type="button" className="button button-outlined" aria-pressed={openOnly} onClick={() => setOpenOnly(!openOnly)}><Clock3 size={18} aria-hidden="true" />{t.openOnly}</button>
           </div>
           {demo && <p className="mb-4 text-sm text-slate-600">{t.demoNotice}</p>}
@@ -298,7 +319,7 @@ export default function Home() {
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              {visible.map((item) => {
+              {visible.slice(0, limit).map((item) => {
                 const { medicine, pharmacy } = item;
                 const open = isOpenAt(pharmacy, nowMinutes);
                 const distance = distances.get(pharmacy.id);
@@ -315,10 +336,12 @@ export default function Home() {
                           <p className="mt-1 text-sm text-slate-600">{tr("Verify the mg strength on the physical pack.", "دوا کے اصل پیک پر ملی گرام کی طاقت ضرور چیک کریں۔")}</p>
                         </div>
                       </div>
-                      <span className={`pill ${item.inStock ? "pill-stock" : "pill-out"}`}><span className="h-2 w-2 rounded-full bg-current" />{item.inStock ? t.inStock : t.outOfStock}</span>
+                      <span className={`pill ${item.inStock ? "pill-stock" : item.unreported ? "pill-neutral" : "pill-out"}`}>
+                        <span className="h-2 w-2 rounded-full bg-current" />{item.inStock ? t.inStock : item.unreported ? tr("Call to Confirm", "فون پر تصدیق کریں") : t.outOfStock}
+                      </span>
                     </div>
                     {!demo && <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                      <StockTrust synced={pharmacy.lastSyncedAt ?? null} now={now} language={language} />
+                      {!item.unreported && <StockTrust synced={pharmacy.lastSyncedAt ?? null} now={now} language={language} />}
                       {pharmacy.rating !== undefined && <span className="pill pill-neutral" aria-label={tr(`Stock accuracy ${pharmacy.rating} out of 5 from ${pharmacy.reviewCount} reviews`, `اسٹاک کی درستگی ۵ میں سے ${pharmacy.rating}`)}>
                         <Star size={15} className="fill-amber-400 text-amber-800" aria-hidden="true" /><bdi>{Number(pharmacy.rating).toFixed(1)}</bdi>
                       </span>}
@@ -353,6 +376,9 @@ export default function Home() {
                           <Plus size={19} aria-hidden="true" />{t.add}{quantity ? <span className="quantity-chip" aria-label={`${quantity} ${t.added}`}><bdi>{quantity}x</bdi></span> : null}
                         </button>
                         {pharmacy.coordinates && <a className="button button-outlined grow" href={directionsUrl(pharmacy.coordinates)} target="_blank" rel="noreferrer"><Navigation size={17} aria-hidden="true" />{t.directions}</a>}
+                        <a className="button button-outlined grow" href={shareListingUrl(item, language, demo)} target="_blank" rel="noreferrer">
+                          <MessageCircle size={17} aria-hidden="true" />{tr("Share on WhatsApp", "واٹس ایپ پر شیئر کریں")}
+                        </a>
                       </div>
                     </div>
                   </article>
@@ -360,18 +386,16 @@ export default function Home() {
               })}
             </div>
           )}
+          {visible.length > limit && <button type="button" className="button button-outlined mt-4" onClick={() => setPaging({ filter: filterKey, limit: limit + 24 })}>
+            {tr("Show more medicines", "مزید ادویات دکھائیں")}
+          </button>}
         </section>
-        <footer className="mt-9 flex flex-wrap justify-between gap-2 border-t border-slate-200 py-5 text-sm text-slate-600">
-          <div className="w-full">{t.footer}</div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="button button-outlined" onClick={() => setFeedback("app")}><MessageSquare size={17} aria-hidden="true" />{tr("Leave App Feedback", "ایپ کے بارے میں رائے دیں")}</button>
-            <Link href="/privacy" className="button button-outlined">{tr("Privacy", "رازداری")}</Link>
-            {pickups.filter(({ pharmacyId }, index) => pickups.findIndex((pickup) => pickup.pharmacyId === pharmacyId) === index).map((pickup) =>
-              <button key={pickup.receipt} type="button" className="button button-outlined" onClick={() => setFeedback(pickup)}>{tr("Rate Stock Accuracy", "اسٹاک کی درستگی پر رائے دیں")} · <bdi>{pickup.pharmacyName}</bdi></button>)}
-          </div>
-          <a href="https://e.dra.gov.pk/public/price" target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center gap-1 font-semibold text-emerald-800 underline underline-offset-4">{t.index}<ArrowUpRight size={15} aria-hidden="true" className="rtl:-scale-x-100" /></a>
-        </footer>
       </div>
+      <ClinicalFooter>
+        <button type="button" className="button button-outlined" onClick={() => setFeedback("app")}><MessageSquare size={17} aria-hidden="true" />{tr("Leave App Feedback", "ایپ کے بارے میں رائے دیں")}</button>
+        {pickups.filter(({ pharmacyId }, index) => pickups.findIndex((pickup) => pickup.pharmacyId === pharmacyId) === index).map((pickup) =>
+          <button key={pickup.receipt} type="button" className="button button-outlined" onClick={() => setFeedback(pickup)}>{tr("Rate Stock Accuracy", "اسٹاک کی درستگی پر رائے دیں")} · <bdi>{pickup.pharmacyName}</bdi></button>)}
+      </ClinicalFooter>
       <MedicineBasket basket={basket} listings={listings} distances={distances} coordinates={coordinates} changeQuantity={changeQuantity} language={language} demo={demo}
         pickups={pickups} review={(pickup) => setFeedback(pickup)} />
       {feedback && <PatientFeedback target={feedback} close={() => setFeedback(null)} />}

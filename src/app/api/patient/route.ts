@@ -1,4 +1,5 @@
 import { reviewTags, type ReviewTag } from "../../release";
+import { requestCityName } from "../../city-requests";
 import { bodyOf, clean, failure, respond, serviceClient, unavailable, uuid } from "../server";
 
 export async function POST(request: Request) {
@@ -6,6 +7,13 @@ export async function POST(request: Request) {
   if (input instanceof Response) return input;
   const db = serviceClient();
   if (!db) return unavailable();
+
+  if (input.action === "city_request") {
+    const city = requestCityName(input.city);
+    if (!city) return failure("Enter a valid city outside the current launch area.", 400);
+    const { error } = await db.from("city_requests").insert({ city });
+    return error ? failure("Could not record the city request.", 500) : respond({ ok: true }, 201);
+  }
 
   if (input.action === "search") {
     const { error } = await db.from("analytics_events").insert({ event_type: "search" });

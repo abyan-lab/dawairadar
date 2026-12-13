@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, Boxes, Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import { Modal, useClinicalLanguage } from "../clinical";
 import { cities, type City } from "../patient-copy";
 import { PharmacyForm } from "../pharmacy-form";
@@ -9,6 +9,7 @@ import type { AdminPharmacy, StoreFields } from "../release";
 import { adminRequest, useAdminData } from "./admin-tools";
 
 const endpoint = "/api/admin/pharmacies";
+const publicOrigin = "https://dawairadar.vercel.app";
 
 export function PharmacyPanel({ pin }: { pin: string }) {
   const { language, tr } = useClinicalLanguage();
@@ -17,7 +18,7 @@ export function PharmacyPanel({ pin }: { pin: string }) {
   const [city, setCity] = useState("");
   const [editor, setEditor] = useState<AdminPharmacy | "new" | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<"copied" | "saved" | "failed" | "copyFailed" | null>(null);
+  const [notice, setNotice] = useState<"copied" | "saved" | "failed" | "copyFailed" | "seeded" | null>(null);
   const [link, setLink] = useState("");
   const visible = data?.pharmacies.filter((pharmacy) => (!city || pharmacy.city === city)
     && `${pharmacy.name} ${pharmacy.neighborhood} ${pharmacy.address}`.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
@@ -27,7 +28,7 @@ export function PharmacyPanel({ pin }: { pin: string }) {
     setNotice(null);
     try {
       await adminRequest(endpoint, pin, method, fields);
-      setNotice("saved");
+      setNotice(typeof fields === "object" && fields && "action" in fields && fields.action === "seed_stock" ? "seeded" : "saved");
       await refresh();
     } catch {
       setNotice("failed");
@@ -46,7 +47,7 @@ export function PharmacyPanel({ pin }: { pin: string }) {
   }
 
   async function copyLink(token: string) {
-    const url = `${window.location.origin}/partner/${encodeURIComponent(token)}`;
+    const url = `${publicOrigin}/partner/${encodeURIComponent(token)}`;
     try {
       await navigator.clipboard.writeText(url);
       setNotice("copied");
@@ -57,10 +58,11 @@ export function PharmacyPanel({ pin }: { pin: string }) {
   }
 
   const notices = {
-    copied: tr("Partner link copied.", "پارٹنر لنک کاپی ہو گیا۔"),
+    copied: tr("Copied!", "کاپی ہو گیا!"),
     saved: tr("Pharmacy updated.", "اسٹور کی معلومات محفوظ ہو گئیں۔"),
     failed: tr("The pharmacy change could not be saved.", "اسٹور کی تبدیلی محفوظ نہیں ہو سکی۔"),
     copyFailed: tr("Select and copy the link below.", "نیچے دیا گیا لنک منتخب کر کے کاپی کریں۔"),
+    seeded: tr("Three medicines marked in stock.", "تین ادویات دستیاب درج ہو گئیں۔"),
   };
 
   return <section aria-labelledby="pharmacies-title">
@@ -76,18 +78,34 @@ export function PharmacyPanel({ pin }: { pin: string }) {
           {(Object.keys(cities) as City[]).map((name) => <option key={name} value={name}>{language === "ur" ? cities[name] : name}</option>)}
         </select></label>
       </div>
+      <p className="mt-3 text-sm text-slate-600">{tr("Seed in-stock items only when those packs are confirmed at the pharmacy. The change appears on the public feed.", "صرف وہ پیک دستیاب درج کریں جن کی اسٹور سے تصدیق ہو چکی ہے۔ یہ تبدیلی عوامی فہرست میں نظر آئے گی۔")}</p>
       {error && <p role="alert" className="mt-3 text-rose-800">{tr("Could not load pharmacies.", "اسٹورز لوڈ نہیں ہو سکے۔")}</p>}
-      {notice && <p role="status" className="mt-3 font-semibold">{notices[notice]}</p>}
+      {notice && <p role="status" className={`mt-3 w-fit rounded-lg px-3 py-2 font-semibold ${notice === "failed" ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-900"}`}>{notices[notice]}</p>}
       {notice === "copyFailed" && <input className="clinical-input mt-2" aria-label={tr("Partner magic link", "پارٹنر لنک")} value={link} dir="ltr" readOnly onFocus={(e) => e.target.select()} />}
       <ul className="mt-4 divide-y divide-slate-200">{visible.map((pharmacy) => <li key={pharmacy.id} className="py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><bdi className="block text-lg font-bold">{pharmacy.name}</bdi><p className="text-slate-600"><bdi>{pharmacy.neighborhood}</bdi> · {language === "ur" ? cities[pharmacy.city as City] ?? pharmacy.city : pharmacy.city}</p></div>
           <span className={`pill ${pharmacy.status === "active" ? "pill-stock" : "pill-neutral"}`}>{pharmacy.status === "active" ? tr("Active", "فعال") : tr("Pending", "زیر التوا")}</span>
         </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-700">
+          <span className="font-semibold">{tr("Partner token", "پارٹنر ٹوکن")}</span>
+          {pharmacy.partner_token ? <code dir="ltr" className="rounded bg-slate-100 px-2 py-1 break-all">{pharmacy.partner_token}</code>
+            : <span>{tr("Issued on approval", "منظوری کے بعد جاری ہو گا")}</span>}
+        </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          {pharmacy.partner_token && <button type="button" className="button button-outlined" onClick={() => { if (pharmacy.partner_token) void copyLink(pharmacy.partner_token); }}>
-            <Copy size={17} aria-hidden="true" />{tr("Copy Partner Magic Link", "پارٹنر لنک کاپی کریں")}
-          </button>}
+          {pharmacy.partner_token && <>
+            <button type="button" className="button button-outlined" onClick={() => { if (pharmacy.partner_token) void copyLink(pharmacy.partner_token); }}>
+              <Copy size={17} aria-hidden="true" />{tr("Copy Partner Link", "پارٹنر لنک کاپی کریں")}
+            </button>
+            <a className="button button-outlined" href={`/partner/${encodeURIComponent(pharmacy.partner_token)}`} target="_blank" rel="noopener noreferrer">
+              {tr("Open Portal", "پورٹل کھولیں")}<ArrowUpRight size={17} aria-hidden="true" />
+            </a>
+          </>}
+          <button type="button" className="button button-add" disabled={busy || pharmacy.status !== "active"}
+            title={tr("Mark three common catalog medicines in stock. Use with confirmed stock only.", "تین عام ادویات دستیاب درج کریں۔ صرف تصدیق شدہ اسٹاک کے لیے استعمال کریں۔")}
+            onClick={() => action("PATCH", { id: pharmacy.id, action: "seed_stock" })}>
+            <Boxes size={17} aria-hidden="true" />{tr("Seed 3 In-Stock Items", "تین ادویات دستیاب درج کریں")}
+          </button>
           {pharmacy.status === "pending" && <button type="button" className="button button-add" disabled={busy} onClick={() => action("PATCH", { id: pharmacy.id, action: "approve" })}>{tr("Approve Pending", "درخواست منظور کریں")}</button>}
           <button type="button" className="button button-outlined" aria-pressed={pharmacy.is_verified} disabled={busy} onClick={() => action("PATCH", { id: pharmacy.id, action: "license", verified: !pharmacy.is_verified })}>
             {tr("Verified License", "تصدیق شدہ لائسنس")} · {pharmacy.is_verified ? tr("Yes", "ہاں") : tr("No", "نہیں")}

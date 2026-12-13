@@ -2,6 +2,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
+export { allRows } from "../supabase-pages";
+
 export function respond(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
 }
@@ -53,15 +55,4 @@ export function partnerToken(value: unknown) {
 
 export function money(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 99_999_999.99;
-}
-
-export async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
-  const rows: T[] = [];
-  const size = 500;
-  for (let offset = 0; ; offset += size) {
-    const { data, error } = await page(offset, offset + size - 1);
-    if (error || !data) throw error ?? new Error("Missing rows");
-    rows.push(...data);
-    if (data.length < size) return rows;
-  }
 }

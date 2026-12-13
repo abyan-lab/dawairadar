@@ -30,6 +30,12 @@ Stock uploads use the first worksheet and accept Excel, CSV, and pasted spreadsh
 
 Reference photos use HTTPS pack-photo URLs. Patient review ratings summarize submitted reports. Recent review tags cover the last 30 days.
 
+## Release 2.2.1
+
+Apply [the Release 2.2.1 migration](supabase/migrations/20261213130000_release_2_2_1.sql) to enable nationwide city votes and issue missing partner tokens for already active pharmacies. The support desk links to `/partner` and `abyanuddin92@gmail.com` by default. Set the optional `NEXT_PUBLIC_SUPPORT_WHATSAPP_NUMBER` to the official international number before building to switch the onboarding link to WhatsApp.
+
+The patient catalog shows reported in-stock packs first. Packs without a stock report display “Call to Confirm”. The founder's seed action marks three catalog packs in stock for the selected active pharmacy. Use it only for confirmed stock.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

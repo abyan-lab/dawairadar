@@ -1,15 +1,17 @@
 import { createClient } from "@supabase/supabase-js";
-import type { ReviewTag } from "./release";
+import { catalogColumns, type CatalogMedicine, type ReviewTag } from "./release";
+import { allRows } from "./supabase-pages";
+import type { Language } from "./patient-copy";
 
 export type Coordinates = { lat: number; lng: number };
 export type Category = "all" | "fever" | "antibiotic" | "stomach" | "diabetes";
 export type Medicine = { id: string; brand: string; formula: string; pack: string; category: string; mrp: number | null; nameUr?: string | null; imageUrl?: string | null };
 export type Pharmacy = {
-  id: string; name: string; neighborhood: string; coordinates: Coordinates | null;
+  id: string; name: string; neighborhood: string; coordinates: Coordinates | null; address?: string;
   whatsapp: string | null; opens: string | null; closes: string | null;
   lastSyncedAt?: string | null; rating?: number; reviewCount?: number; recentTags?: ReviewTag[];
 };
-export type Listing = { id: string; medicine: Medicine; pharmacy: Pharmacy; inStock: boolean; price: number | null };
+export type Listing = { id: string; medicine: Medicine; pharmacy: Pharmacy; inStock: boolean; price: number | null; unreported?: boolean };
 export type BasketLine = { medicine: Medicine; quantity: number };
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -17,40 +19,31 @@ const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 export const supabase = url && key ? createClient(url, key) : null;
 
 type PharmacyRow = {
-  id: string; name: string; neighborhood: string; lat: number; lng: number;
+  id: string; name: string; neighborhood: string; address: string; lat: number; lng: number;
   whatsapp_number: string | null; open_time: string | null; close_time: string | null;
   last_synced_at: string | null; location_confirmed: boolean;
 };
-type MedicineRow = {
-  id: string; brand_name: string; generic_formula: string; pack_size: string;
-  category: string; drap_mrp_pkr: number | null;
-  name_ur: string | null; image_url: string | null;
-};
 type InventoryRow = {
-  id: string; in_stock: boolean; listed_price_pkr: number | null;
-  pharmacies: PharmacyRow | PharmacyRow[] | null;
-  medicines: MedicineRow | MedicineRow[] | null;
+  id: string; pharmacy_id: string; medicine_id: string; in_stock: boolean; listed_price_pkr: number | null;
 };
 type ReviewRow = { pharmacy_id: string; rating: number; review_count: number; recent_tags: ReviewTag[] };
 
 export async function readInventory(client: NonNullable<typeof supabase>) {
-  const rows: InventoryRow[] = [];
-  const size = 500;
-  for (let offset = 0; ; offset += size) {
-    const { data, error } = await client.from("pharmacy_inventory")
-      .select("id, in_stock, listed_price_pkr, pharmacies!inner(id, name, neighborhood, lat, lng, whatsapp_number, open_time, close_time, last_synced_at, location_confirmed), medicines!inner(id, brand_name, generic_formula, category, pack_size, drap_mrp_pkr, name_ur, image_url)")
-      .eq("pharmacies.city", "Peshawar").order("id").range(offset, offset + size - 1)
-      .overrideTypes<InventoryRow[], { merge: false }>();
-    if (error) throw error;
-    rows.push(...data);
-    if (data.length < size) break;
-  }
+  const [stores, catalog, rows] = await Promise.all([
+    allRows((from, to) => client.from("pharmacies")
+      .select("id, name, neighborhood, address, lat, lng, whatsapp_number, open_time, close_time, last_synced_at, location_confirmed")
+      .eq("city", "Peshawar").eq("status", "active").order("name").order("id").range(from, to)
+      .overrideTypes<PharmacyRow[], { merge: false }>()),
+    allRows((from, to) => client.from("medicines").select(catalogColumns).order("brand_name").order("id").range(from, to)
+      .overrideTypes<CatalogMedicine[], { merge: false }>()),
+    allRows((from, to) => client.from("pharmacy_inventory")
+      .select("id, pharmacy_id, medicine_id, in_stock, listed_price_pkr, pharmacies!inner(id)")
+      .eq("pharmacies.city", "Peshawar").eq("pharmacies.status", "active").order("id").range(from, to)
+      .overrideTypes<InventoryRow[], { merge: false }>()),
+  ]);
   const ratings = new Map<string, ReviewRow>();
-  if (rows.length) {
-    const ids = [...new Set(rows.flatMap(({ pharmacies }) => {
-      const pharmacy = Array.isArray(pharmacies) ? pharmacies[0] : pharmacies;
-      return pharmacy ? [pharmacy.id] : [];
-    }))];
+  if (stores.length) {
+    const ids = stores.map(({ id }) => id);
     const batches = Array.from({ length: Math.ceil(ids.length / 100) }, (_, index) => ids.slice(index * 100, index * 100 + 100));
     const summaries = await Promise.all(batches.map((batch) => client.from("pharmacy_review_summary")
       .select("pharmacy_id, rating, review_count, recent_tags").in("pharmacy_id", batch).overrideTypes<ReviewRow[], { merge: false }>()));
@@ -59,29 +52,25 @@ export async function readInventory(client: NonNullable<typeof supabase>) {
     }
   }
 
-  return rows.flatMap((row): Listing[] => {
-    const pharmacy = Array.isArray(row.pharmacies) ? row.pharmacies[0] : row.pharmacies;
-    const medicine = Array.isArray(row.medicines) ? row.medicines[0] : row.medicines;
-    if (!pharmacy || !medicine) return [];
-    const rating = ratings.get(pharmacy.id);
-
-    return [{
-      id: row.id,
-      inStock: row.in_stock,
-      price: row.listed_price_pkr,
-      medicine: {
-        id: medicine.id, brand: medicine.brand_name, formula: medicine.generic_formula,
-        pack: medicine.pack_size, category: medicine.category, mrp: medicine.drap_mrp_pkr,
-        nameUr: medicine.name_ur, imageUrl: medicine.image_url,
-      },
-      pharmacy: {
-        id: pharmacy.id, name: pharmacy.name, neighborhood: pharmacy.neighborhood,
-        coordinates: pharmacy.location_confirmed ? { lat: pharmacy.lat, lng: pharmacy.lng } : null,
-        whatsapp: whatsappNumber(pharmacy.whatsapp_number),
-        opens: pharmacy.open_time?.slice(0, 5) ?? null, closes: pharmacy.close_time?.slice(0, 5) ?? null,
-        lastSyncedAt: pharmacy.last_synced_at, rating: rating?.rating, reviewCount: rating?.review_count, recentTags: rating?.recent_tags,
-      },
-    }];
+  const byPair = new Map(rows.map((row) => [`${row.pharmacy_id}/${row.medicine_id}`, row]));
+  const medicines = catalog.map((row): Medicine => ({
+    id: row.id, brand: row.brand_name, formula: row.generic_formula, pack: row.pack_size,
+    category: row.category, mrp: row.drap_mrp_pkr, nameUr: row.name_ur, imageUrl: row.image_url,
+  }));
+  return stores.flatMap((store): Listing[] => {
+    const rating = ratings.get(store.id);
+    const pharmacy: Pharmacy = {
+      id: store.id, name: store.name, neighborhood: store.neighborhood, address: store.address,
+      coordinates: store.location_confirmed ? { lat: store.lat, lng: store.lng } : null,
+      whatsapp: whatsappNumber(store.whatsapp_number),
+      opens: store.open_time?.slice(0, 5) ?? null, closes: store.close_time?.slice(0, 5) ?? null,
+      lastSyncedAt: store.last_synced_at, rating: rating?.rating, reviewCount: rating?.review_count, recentTags: rating?.recent_tags,
+    };
+    return medicines.map((medicine) => {
+      const id = `${pharmacy.id}/${medicine.id}`;
+      const row = byPair.get(id);
+      return { id, pharmacy, medicine, inStock: row?.in_stock === true, price: row?.listed_price_pkr ?? null, unreported: !row };
+    });
   });
 }
 
@@ -159,6 +148,27 @@ export function rankPharmacies(listings: Listing[], basket: BasketLine[], distan
 }
 
 export const formatPkr = new Intl.NumberFormat("en-PK", { maximumFractionDigits: 2 }).format;
+
+export function shareListingUrl({ pharmacy, medicine, price, inStock, unreported }: Listing, language: Language, demo: boolean) {
+  const en = language === "en";
+  const amount = (value: number | null) => value === null
+    ? en ? "Not listed" : "درج نہیں"
+    : `PKR ${formatPkr(value)}`;
+  const location = [pharmacy.name, pharmacy.address ?? pharmacy.neighborhood, "Peshawar"].filter(Boolean);
+  const text = [
+    `DawaiRadar · ${!en && medicine.nameUr ? medicine.nameUr : medicine.brand}`,
+    `${medicine.formula} · ${medicine.pack}`,
+    `${en ? "Store price" : "اسٹور کی قیمت"}: ${amount(price)}`,
+    `${en ? "DRAP ceiling" : "سرکاری حد"}: ${amount(demo ? null : medicine.mrp)}`,
+    `${en ? "Pharmacy" : "میڈیکل اسٹور"}: ${location.join(", ")}`,
+    ...(pharmacy.coordinates ? [directionsUrl(pharmacy.coordinates)] : []),
+    demo ? en ? "Demo listing" : "نمونہ اندراج"
+      : inStock ? en ? "Reported in stock" : "دستیاب بتایا گیا"
+        : unreported ? en ? "Call to confirm availability" : "دستیابی فون پر معلوم کریں"
+          : en ? "Reported out of stock" : "اسٹاک دستیاب نہیں بتایا گیا",
+  ].join("\n");
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
 
 export function pickupUrl(offer: ReturnType<typeof rankPharmacies>[number], coordinates: Coordinates | null) {
   const itemLine = ({ medicine, quantity }: BasketLine) =>

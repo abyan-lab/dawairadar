@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { serviceName } from "./service-details";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DawaiRadar — Find Medicines and Arrange Pickup in Peshawar",
-  description: "Find nearby pharmacies, compare medicine prices with DRAP ceilings, and prepare a WhatsApp pickup order in English or Urdu.",
+  title: `DawaiRadar — ${serviceName.en}`,
+  description: "Live in Peshawar and expanding across Pakistan. Find medicines, compare pharmacy prices with available DRAP ceilings, and arrange pickup.",
   manifest: "/manifest.json",
 };
 

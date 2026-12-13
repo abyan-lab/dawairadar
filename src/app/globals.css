@@ -58,7 +58,16 @@ body {
   letter-spacing: -.045em;
 }
 
-.brand-mark, .basket-icon {
+.brand > svg {
+  flex-shrink: 0;
+}
+
+.clinical-footer {
+  border-top: 1px solid var(--clinical-border);
+  background: white;
+}
+
+.basket-icon {
   display: grid;
   width: 2.5rem;
   height: 2.5rem;
@@ -67,6 +76,22 @@ body {
   border-radius: .75rem;
   color: #065f46;
   background: #dcfce7;
+}
+
+.button.stock-toggle[aria-pressed="true"], .button.stock-toggle[aria-pressed="true"]:hover {
+  border-color: #047857;
+  background: #047857;
+  color: white;
+}
+
+.button.stock-toggle[aria-pressed="false"]:hover {
+  border-color: #cbd5e1;
+  background: white;
+  color: #334155;
+}
+
+.button.popular-search {
+  border-radius: 999px;
 }
 
 .language-toggle {

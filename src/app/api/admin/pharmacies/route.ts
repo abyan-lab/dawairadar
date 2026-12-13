@@ -4,6 +4,7 @@ import { allRows, bodyOf, failure, respond, serviceClient, unavailable, uuid, ve
 
 const columns = "id, name, city, neighborhood, address, lat, lng, location_confirmed, whatsapp_number, open_time, close_time, status, is_verified, partner_token, last_synced_at";
 const defaults = ["Insulin Glargine", "Salbutamol Inhaler", "Amoxicillin + Clavulanate", "Azithromycin", "Amlodipine"];
+const commonBrands = ["Panadol", "Augmentin", "Brufen", "Risek", "Glucophage", "Calpol", "Norvasc", "Ventolin"];
 
 export async function GET(request: Request) {
   const rejected = verifyAdmin(request);
@@ -57,6 +58,29 @@ export async function PATCH(request: Request) {
   if (!uuid(input.id)) return failure("A pharmacy ID is required.", 400);
   const db = serviceClient();
   if (!db) return unavailable();
+
+  if (input.action === "seed_stock") {
+    const { data: pharmacy, error } = await db.from("pharmacies").select("id, status").eq("id", input.id).maybeSingle();
+    if (error) return failure("Could not check the pharmacy.", 500);
+    if (!pharmacy) return failure("Pharmacy not found.", 404);
+    if (pharmacy.status !== "active") return failure("Approve the pharmacy before seeding stock.", 409);
+
+    const { data: medicines, error: catalogError } = await db.from("medicines").select("id, brand_name")
+      .or(commonBrands.map((brand) => `brand_name.ilike.${brand}%`).join(",")).order("brand_name").order("id");
+    if (catalogError) return failure("Could not load the medicine catalog.", 500);
+    const selected = commonBrands.flatMap((brand) => {
+      const match = medicines.find((medicine) => medicine.brand_name.toLowerCase().startsWith(brand.toLowerCase()));
+      return match ? [match] : [];
+    }).slice(0, 3);
+    if (selected.length < 3) return failure("Add three common medicines to the catalog first.", 409);
+
+    const updatedAt = new Date().toISOString();
+    const { error: seedError } = await db.from("pharmacy_inventory").upsert(
+      selected.map(({ id }) => ({ pharmacy_id: pharmacy.id, medicine_id: id, in_stock: true, updated_at: updatedAt })),
+      { onConflict: "pharmacy_id,medicine_id", defaultToNull: false },
+    );
+    return seedError ? failure("Could not seed in-stock items.", 500) : respond({ ok: true, medicines: selected.map(({ brand_name }) => brand_name) });
+  }
 
   if (input.action === "approve") {
     const { data: row, error } = await db.from("pharmacies").select("partner_token").eq("id", input.id).eq("status", "pending").maybeSingle();

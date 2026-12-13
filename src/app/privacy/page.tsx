@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { PrivacyContent } from "./privacy-content";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy | DawaiRadar Peshawar",
-  description: "Privacy information for DawaiRadar, Peshawar's pharmacy stock and DRAP price directory.",
+  title: "Privacy Policy | DawaiRadar Pakistan",
+  description: "Privacy, service terms, and official founder and pharmacy support for DawaiRadar Pakistan.",
 };
 
 export default function PrivacyPage() {
