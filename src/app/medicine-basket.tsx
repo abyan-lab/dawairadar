@@ -4,6 +4,7 @@ import { useMemo, useRef } from "react";
 import { ChevronUp, MessageCircle, Minus, Plus, ShoppingBasket, X } from "lucide-react";
 import { formatPkr, pickupUrl, rankPharmacies, type BasketLine, type Coordinates, type Listing, type Medicine } from "./inventory";
 import { areaLabel, copy, type Language } from "./patient-copy";
+import { trackPickup, type PendingPickup } from "./patient-feedback";
 
 type Props = {
   basket: BasketLine[];
@@ -13,9 +14,11 @@ type Props = {
   changeQuantity: (medicine: Medicine, change: number) => void;
   language: Language;
   demo: boolean;
+  pickups: PendingPickup[];
+  review: (pickup: PendingPickup) => void;
 };
 
-export function MedicineBasket({ basket, listings, distances, coordinates, changeQuantity, language, demo }: Props) {
+export function MedicineBasket({ basket, listings, distances, coordinates, changeQuantity, language, demo, pickups, review }: Props) {
   const t = copy[language];
   const drawer = useRef<HTMLDialogElement>(null);
   const offers = useMemo(() => rankPharmacies(listings, basket, distances), [listings, basket, distances]);
@@ -73,6 +76,7 @@ export function MedicineBasket({ basket, listings, distances, coordinates, chang
                   {offers.map((offer) => {
                     const { pharmacy, available, missing, total, ceiling } = offer;
                     const distance = distances.get(pharmacy.id);
+                    const pending = pickups.find((pickup) => pickup.pharmacyId === pharmacy.id);
                     return (
                       <li key={pharmacy.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -93,10 +97,14 @@ export function MedicineBasket({ basket, listings, distances, coordinates, chang
                           </span>
                         </div>
                         {pharmacy.whatsapp && !demo ? (
-                          <a className="button button-primary mt-4 w-full" href={pickupUrl(offer, coordinates)} target="_blank" rel="noreferrer">
+                          <a className="button button-primary mt-4 w-full" href={pickupUrl(offer, coordinates)} target="_blank" rel="noreferrer"
+                            onClick={() => { void trackPickup(pharmacy.id, pharmacy.name).catch(() => {}); }}>
                             <MessageCircle size={20} aria-hidden="true" />{t.send}
                           </a>
                         ) : <p className="mt-3 text-sm font-semibold text-slate-600">{t.noWhatsApp}</p>}
+                        {pending && <button className="button button-outlined mt-2 w-full" type="button" onClick={() => review(pending)}>
+                          {language === "ur" ? "اسٹاک کی درستگی پر رائے دیں" : "Rate Stock Accuracy"}
+                        </button>}
                       </li>
                     );
                   })}

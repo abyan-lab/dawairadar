@@ -1,57 +1,91 @@
-import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
-import { NextResponse } from "next/server";
+import { parsePharmacy } from "../../pharmacy-fields";
+import { allRows, bodyOf, failure, respond, serviceClient, unavailable, uuid, verifyAdmin } from "../../server";
 
-
-const neighborhoods = new Set(["Dabgari Gardens", "Hayatabad", "University Road", "Saddar"]);
-const neighborhoodCoordinates: Record<string, [number, number]> = {
-  "Dabgari Gardens": [34.0063, 71.5751], Hayatabad: [33.9939, 71.4369],
-  "University Road": [34.0024, 71.4890], Saddar: [34.0007, 71.5588],
-};
+const columns = "id, name, city, neighborhood, address, lat, lng, location_confirmed, whatsapp_number, open_time, close_time, status, is_verified, partner_token, last_synced_at";
 const defaults = ["Insulin Glargine", "Salbutamol Inhaler", "Amoxicillin + Clavulanate", "Azithromycin", "Amlodipine"];
-const clean = (value: unknown, limit: number) => typeof value === "string" ? value.trim().replace(/[<>\u0000-\u001f]/g, "").slice(0, limit) : "";
+
+export async function GET(request: Request) {
+  const rejected = verifyAdmin(request);
+  if (rejected) return rejected;
+  const db = serviceClient();
+  if (!db) return unavailable();
+  try {
+    const pharmacies = await allRows((from, to) => db.from("pharmacies").select(columns).order("name").order("id").range(from, to));
+    return respond({ pharmacies });
+  } catch {
+    return failure("Could not load pharmacies.", 500);
+  }
+}
 
 export async function POST(request: Request) {
-  let body: unknown;
-  try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 }); }
-  if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid request." }, { status: 400 });
-  const input = body as Record<string, unknown>;
-  if (typeof input.pin !== "string" || input.pin !== (process.env.ADMIN_PIN || "peshawar2026")) return NextResponse.json({ error: "That passcode is not correct." }, { status: 401 });
-  if (input.action === "verify") return NextResponse.json({ ok: true });
+  const input = await bodyOf(request);
+  if (input instanceof Response) return input;
+  const rejected = verifyAdmin(request, input);
+  if (rejected) return rejected;
+  if (input.action === "verify") return respond({ ok: true });
+  const fields = parsePharmacy(input);
+  if (!fields) return failure("Check the pharmacy details.", 400);
+  const db = serviceClient();
+  if (!db) return unavailable();
 
-  const name = clean(input.name, 100);
-  const neighborhood = clean(input.neighborhood, 80);
-  const address = clean(input.address, 200);
-  const whatsapp = typeof input.whatsapp === "string" ? input.whatsapp.trim() : "";
-  const openTime = typeof input.openTime === "string" ? input.openTime : "";
-  const closeTime = typeof input.closeTime === "string" ? input.closeTime : "";
-  if (!name || !address || !neighborhoods.has(neighborhood) || !/^923\d{9}$/.test(whatsapp) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(openTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(closeTime) || typeof input.seed !== "boolean") {
-    return NextResponse.json({ error: "Check the pharmacy name, neighborhood, address, WhatsApp number, hours, and seed option." }, { status: 400 });
-  }
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return NextResponse.json({ error: "Configure SUPABASE_SERVICE_ROLE_KEY on the server before adding pharmacies." }, { status: 503 });
-
-  const supabase = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const partnerToken = randomUUID();
-  const [lat, lng] = neighborhoodCoordinates[neighborhood];
-  const { data: pharmacy, error } = await supabase.from("pharmacies").insert({
-    name, neighborhood, address, lat, lng, whatsapp_number: whatsapp, phone: whatsapp,
-    open_time: openTime, close_time: closeTime, partner_token: partnerToken,
+  const { data, error } = await db.from("pharmacies").insert({
+    ...fields, status: "active", partner_token: partnerToken,
   }).select("id").single();
-  if (error || !pharmacy) return NextResponse.json({ error: "Could not add pharmacy." }, { status: 500 });
+  if (error) return failure("Could not add pharmacy.", 500);
 
-  let seedWarning: string | undefined;
-  if (input.seed) {
-    const { data: medicines, error: medicineError } = await supabase.from("medicines").select("id, brand_name");
-    if (medicineError) seedWarning = "Pharmacy added, but default inventory could not be loaded.";
-    else {
-      const ids = (medicines ?? []).filter((medicine: any) => defaults.some((brand) => (medicine.brand_name ?? "").toLowerCase() === brand.toLowerCase())).map((medicine: any) => medicine.id);
-      if (ids.length) {
-        const { error: inventoryError } = await supabase.from("pharmacy_inventory").insert(ids.map((medicine_id: string) => ({ pharmacy_id: pharmacy.id, medicine_id, in_stock: false })));
-        if (inventoryError) seedWarning = "Pharmacy added, but default inventory could not be seeded.";
-      }
+  let warning: string | undefined;
+  if (input.seed === true) {
+    const { data: medicines, error: readError } = await db.from("medicines").select("id").in("brand_name", defaults);
+    if (readError) warning = "Pharmacy added. Default inventory could not be loaded.";
+    else if (medicines.length) {
+      const { error: seedError } = await db.from("pharmacy_inventory").insert(
+        medicines.map(({ id }) => ({ pharmacy_id: data.id, medicine_id: id, in_stock: false })),
+      );
+      if (seedError) warning = "Pharmacy added. Default inventory could not be seeded.";
     }
   }
-  return NextResponse.json({ ok: true, partnerToken, warning: seedWarning });
+  return respond({ ok: true, partnerToken, warning });
+}
+
+export async function PATCH(request: Request) {
+  const input = await bodyOf(request);
+  if (input instanceof Response) return input;
+  const rejected = verifyAdmin(request, input);
+  if (rejected) return rejected;
+  if (!uuid(input.id)) return failure("A pharmacy ID is required.", 400);
+  const db = serviceClient();
+  if (!db) return unavailable();
+
+  if (input.action === "approve") {
+    const { data: row, error } = await db.from("pharmacies").select("partner_token").eq("id", input.id).eq("status", "pending").maybeSingle();
+    if (error) return failure("Could not load the application.", 500);
+    if (!row) return failure("Pending application not found.", 404);
+    const { data, error: updateError } = await db.from("pharmacies").update({
+      status: "active", partner_token: row.partner_token ?? randomUUID(),
+    }).eq("id", input.id).eq("status", "pending").select(columns).maybeSingle();
+    if (updateError) return failure("Could not approve the pharmacy.", 500);
+    return data ? respond({ pharmacy: data }) : failure("Pending application not found.", 404);
+  }
+
+  const fields = input.action === "license"
+    ? typeof input.verified === "boolean" ? { is_verified: input.verified } : null
+    : input.action === "edit" ? parsePharmacy(input) : null;
+  if (!fields) return failure("Check the pharmacy details.", 400);
+  const { data, error } = await db.from("pharmacies").update(fields).eq("id", input.id).select(columns).maybeSingle();
+  if (error) return failure("Could not update the pharmacy.", 500);
+  return data ? respond({ pharmacy: data }) : failure("Pharmacy not found.", 404);
+}
+
+export async function DELETE(request: Request) {
+  const input = await bodyOf(request);
+  if (input instanceof Response) return input;
+  const rejected = verifyAdmin(request, input);
+  if (rejected) return rejected;
+  if (!uuid(input.id)) return failure("A pharmacy ID is required.", 400);
+  const db = serviceClient();
+  if (!db) return unavailable();
+  const { error } = await db.from("pharmacies").delete().eq("id", input.id);
+  return error ? failure("Could not delete the pharmacy.", 500) : respond({ ok: true });
 }

@@ -1,112 +1,178 @@
 "use client";
 
-import { createClient } from "@supabase/supabase-js";
-import { Suspense } from "react";
-import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
+import { FileUp, ShieldCheck } from "lucide-react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { ClinicalShell, jsonRequest, useClinicalLanguage } from "../../clinical";
+import { formatPkr } from "../../inventory";
+import { areaLabel } from "../../patient-copy";
+import type { InventoryEntry, PartnerDashboard } from "../../release";
+import { StockTrust, useStockClock } from "../../trust";
+import { pastedRows, previewStock, sheetRows } from "../bulk-stock";
 
-type StockItem = { id: string; name: string; formula: string; inStock: boolean; inventoryId?: string };
-type Pharmacy = { id?: string; name: string; neighborhood: string; verified: boolean };
-
-const demoMedicines: StockItem[] = [
-  { id: "d1", name: "Insulin Glargine", formula: "100 IU/mL · 3 mL pen", inStock: false },
-  { id: "d2", name: "Salbutamol Inhaler", formula: "100 mcg · 200 doses", inStock: true },
-  { id: "d3", name: "Amoxicillin + Clavulanate", formula: "625 mg · 6 tablets", inStock: false },
-  { id: "d4", name: "Azithromycin", formula: "500 mg · 3 tablets", inStock: true },
-  { id: "d5", name: "Amlodipine", formula: "5 mg · 30 tablets", inStock: false },
-  { id: "d6", name: "Atorvastatin", formula: "20 mg · 10 tablets", inStock: true },
-  { id: "d7", name: "Metformin XR", formula: "500 mg · 30 tablets", inStock: false },
-  { id: "d8", name: "Levothyroxine", formula: "50 mcg · 100 tablets", inStock: true },
-  { id: "d9", name: "Cefixime", formula: "200 mg · 10 capsules", inStock: false },
-  { id: "d10", name: "Montelukast", formula: "10 mg · 14 tablets", inStock: true },
-];
-
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const supabase = url && anonKey ? createClient(url, anonKey) : null;
-
-function PartnerStockContent() {
-  const params = useParams<{ token: string }>();
-  const token = params.token;
-  const [pharmacy, setPharmacy] = useState<Pharmacy>({ name: "Dabgari Community Pharmacy", neighborhood: "Dabgari Gardens", verified: true });
-  const [items, setItems] = useState<StockItem[]>(demoMedicines);
-  const [loading, setLoading] = useState(true);
-  const [synced, setSynced] = useState(false);
-  const [error, setError] = useState("");
+function Dashboard() {
+  const { language, tr } = useClinicalLanguage();
+  const { token } = useParams<{ token: string }>();
+  const [state, setState] = useState<{ dashboard?: PartnerDashboard; error?: "token" | "server" }>({});
+  const [text, setText] = useState("");
+  const [upload, setUpload] = useState<{ name: string; rows: Awaited<ReturnType<typeof sheetRows>> } | null>(null);
+  const [reading, setReading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<"file" | "limit" | "failed" | "saved" | "reload" | null>(null);
+  const now = useStockClock();
+  const ready = state.dashboard;
+  const preview = useMemo(() => ready ? previewStock(upload?.rows ?? pastedRows(text), ready.catalog) : null, [ready, text, upload]);
+  const matched = preview?.rows.filter((row) => row.medicine && !row.issue) ?? [];
 
   useEffect(() => {
     let active = true;
-    async function load() {
-      if (token === "demo-peshawar") {
-        if (active) { setItems(demoMedicines); setLoading(false); }
-      }
-      if (!supabase || !token) { if (active) setLoading(false); return; }
-
-      const { data: pharmacyRow } = await supabase.from("pharmacies").select("id, name, neighborhood, area, is_verified, verified").eq("partner_token", token).maybeSingle();
-      if (!active) return;
-      if (pharmacyRow) {
-        setPharmacy({ id: pharmacyRow.id, name: pharmacyRow.name ?? "Partner Pharmacy", neighborhood: pharmacyRow.neighborhood ?? pharmacyRow.area ?? "Peshawar", verified: Boolean(pharmacyRow.is_verified ?? pharmacyRow.verified) });
-        const { data: rows, error: inventoryError } = await supabase.from("pharmacy_inventory").select("id, in_stock, quantity, medicines(id, brand_name, name, generic_formula, formula)").eq("pharmacy_id", pharmacyRow.id);
-        if (active && !inventoryError && rows?.length) {
-          setItems(rows.map((row: any) => {
-            const medicine = Array.isArray(row.medicines) ? row.medicines[0] : row.medicines;
-            return { id: String(medicine?.id ?? row.id), inventoryId: String(row.id), name: medicine?.brand_name ?? medicine?.name ?? "Medicine", formula: medicine?.generic_formula ?? medicine?.formula ?? "Formula not listed", inStock: Boolean(row.in_stock ?? row.quantity > 0) };
-          }));
-        }
-      }
-      if (active) setLoading(false);
-    }
-    void load();
+    void jsonRequest<PartnerDashboard>("/api/partner/dashboard", "POST", { token })
+      .then((dashboard) => { if (active) setState({ dashboard }); })
+      .catch((error: Error) => { if (active) setState({ error: error.message.includes("invalid") ? "token" : "server" }); });
     return () => { active = false; };
   }, [token]);
 
-  const toggle = useCallback(async (item: StockItem) => {
-    const nextValue = !item.inStock;
-    setError("");
-    setSynced(false);
-    if (item.inventoryId && token !== "demo-peshawar") {
-      const response = await fetch("/api/partner/toggle", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, inventoryId: item.inventoryId, inStock: nextValue }),
-      });
-      if (!response.ok) { setError("Could not sync this change. Please try again."); return; }
-      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, inStock: nextValue } : entry));
-      setSynced(true);
-      return;
+  async function chooseFile(file: File | undefined) {
+    if (!file) return;
+    setReading(true);
+    setStatus(null);
+    try {
+      setUpload({ name: file.name, rows: await sheetRows(file) });
+      setText("");
+    } catch (error) {
+      setUpload(null);
+      setStatus(error instanceof RangeError && error.message === "rows" ? "limit" : "file");
+    } finally {
+      setReading(false);
     }
-    setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, inStock: nextValue } : entry));
-    setSynced(true);
-  }, [token]);
+  }
 
-  return (
-    <main className="min-h-screen bg-slate-950 px-4 pb-12 pt-5 text-slate-100 sm:px-6">
-      <div className="mx-auto max-w-xl">
-        <header className="mb-5 flex items-center justify-between">
-          <a href="/" className="flex items-center gap-2 text-sm font-bold"> <span className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-400 text-slate-950">✳</span> Dawai<span className="-ml-2 text-emerald-400">Radar</span></a>
-          {synced && <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 text-[11px] font-semibold text-emerald-300"><span className="mr-1.5">●</span>Live Synced</span>}
-        </header>
+  async function publish() {
+    if (!ready || !matched.length || preview?.exceeded || busy || reading) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      const saved = await jsonRequest<{ lastSyncedAt: string }>("/api/partner/bulk-sync", "POST", {
+        token,
+        items: matched.flatMap(({ medicine, inStock, price }) => medicine ? [{ medicine_id: medicine.id, in_stock: inStock, price }] : []),
+      });
+      setState({ dashboard: { ...ready, pharmacy: { ...ready.pharmacy, last_synced_at: saved.lastSyncedAt } } });
+      setText("");
+      setUpload(null);
+      try {
+        const dashboard = await jsonRequest<PartnerDashboard>("/api/partner/dashboard", "POST", { token });
+        setState({ dashboard });
+        setStatus("saved");
+      } catch { setStatus("reload"); }
+    } catch { setStatus("failed"); }
+    finally { setBusy(false); }
+  }
 
-        <section className="rounded-2xl border border-white/10 bg-slate-900 p-5 sm:p-6">
-          <div className="flex items-start justify-between gap-3">
-            <div><p className="text-[11px] font-semibold uppercase tracking-[.18em] text-emerald-400">Partner counter</p><h1 className="mt-2 text-xl font-semibold">{pharmacy.name}</h1><p className="mt-1 text-sm text-slate-400">{pharmacy.neighborhood}</p></div>
-            {pharmacy.verified && <span className="shrink-0 rounded-full bg-sky-400/10 px-3 py-1.5 text-[11px] font-semibold text-sky-300">✓ Verified</span>}
-          </div>
-        </section>
+  async function toggle(entry: InventoryEntry) {
+    if (!ready || busy) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      await jsonRequest("/api/partner/toggle", "POST", { token, inventoryId: entry.id, inStock: !entry.in_stock });
+      setState({ dashboard: { ...ready, inventory: ready.inventory.map((item) => item.id === entry.id ? { ...item, in_stock: !item.in_stock } : item) } });
+    } catch { setStatus("failed"); }
+    finally { setBusy(false); }
+  }
 
-        <div className="mb-3 mt-7 flex items-end justify-between"><div><p className="text-[11px] font-semibold uppercase tracking-[.18em] text-slate-500">3-click stock update</p><h2 className="mt-1 text-lg font-semibold">Tap a medicine to update</h2></div><span className="text-xs text-slate-500">{items.length} items</span></div>
-        {error && <p role="alert" className="mb-3 rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-300">{error}</p>}
-        {loading ? <div className="rounded-2xl border border-white/10 bg-slate-900 p-8 text-center text-sm text-slate-400">Loading pharmacy stock…</div> : <div className="space-y-3">{items.map((item) => <button key={item.id} type="button" onClick={() => void toggle(item)} aria-pressed={item.inStock} aria-label={`${item.name}: ${item.inStock ? "in stock" : "out of stock"}. Tap to change.`} className="flex min-h-[88px] w-full items-center justify-between gap-4 rounded-2xl border border-white/10 bg-slate-900 px-4 py-4 text-left transition active:scale-[.99] hover:border-white/20 sm:px-5"><span className="min-w-0"><span className="block truncate font-semibold">{item.name}</span><span className="mt-1 block text-xs text-slate-400">{item.formula}</span></span><span className={`flex h-12 min-w-[138px] shrink-0 items-center justify-center gap-2 rounded-xl text-xs font-extrabold tracking-wide text-slate-950 shadow-lg ${item.inStock ? "bg-emerald-400 shadow-emerald-950/30" : "bg-rose-400 shadow-rose-950/30"}`}><span className="h-2 w-2 rounded-full bg-slate-950/70" />{item.inStock ? "IN STOCK" : "OUT OF STOCK"}</span></button>)}</div>}
-        <p className="mt-5 text-center text-xs leading-5 text-slate-500">Tap any row once to change its availability. Updates appear on DawaiRadar shortly.</p>
+  if (!ready) return <ClinicalShell><section className="patient-card max-w-xl p-5">
+    <h1 className="text-2xl font-bold">{tr("Store dashboard", "اسٹور ڈیش بورڈ")}</h1>
+    <p role="status" className="mt-2 text-slate-600">{state.error === "token"
+      ? tr("This partner code is invalid or inactive.", "پارٹنر کوڈ غلط ہے یا فعال نہیں۔")
+      : state.error ? tr("The dashboard is unavailable. Try again shortly.", "ڈیش بورڈ دستیاب نہیں۔ کچھ دیر بعد دوبارہ کوشش کریں۔")
+        : tr("Loading pharmacy stock…", "اسٹاک لوڈ ہو رہا ہے…")}</p>
+    {state.error && <Link href="/partner" className="button button-outlined mt-4">{tr("Back to pharmacist portal", "فارماسسٹ پورٹل پر واپس جائیں")}</Link>}
+  </section></ClinicalShell>;
+
+  const { pharmacy, inventory, catalog } = ready;
+  const medicines = new Map(catalog.map((medicine) => [medicine.id, medicine]));
+  const limitMessage = tr("Split your list into batches of at most 500 medicines.", "فہرست کو زیادہ سے زیادہ ۵۰۰ ادویات کے حصوں میں تقسیم کریں۔");
+  const statuses = {
+    file: tr("Choose a readable .xlsx or .csv file under 5 MB.", "۵ ایم بی سے چھوٹی درست .xlsx یا .csv فائل منتخب کریں۔"),
+    limit: limitMessage,
+    failed: tr("The change could not be published. Please try again.", "تبدیلی شائع نہیں ہوئی۔ دوبارہ کوشش کریں۔"),
+    saved: tr("Store stock published.", "اسٹور کا اسٹاک شائع ہو گیا۔"),
+    reload: tr("Stock was published. Reload to see the updated rows.", "اسٹاک شائع ہو گیا۔ نئی فہرست دیکھنے کے لیے صفحہ دوبارہ لوڈ کریں۔"),
+  };
+  const issues = {
+    invalid: tr("Check price or stock", "قیمت یا اسٹاک چیک کریں"),
+    ambiguous: tr("Enter exact brand and pack", "درست برانڈ اور پیک درج کریں"),
+    missing: tr("No catalog match", "کیٹلاگ میں نہیں ملا"),
+    duplicate: tr("Duplicate medicine", "دوا ایک سے زیادہ بار درج ہے"),
+  };
+  const stockLabel = (inStock: boolean) => inStock ? tr("In Stock", "دستیاب") : tr("Out of Stock", "دستیاب نہیں");
+
+  return <ClinicalShell>
+    <section className="patient-card flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight"><bdi>{pharmacy.name}</bdi></h1>
+        <p className="mt-1 text-slate-600"><bdi>{areaLabel(pharmacy.neighborhood, language)}</bdi></p>
       </div>
-    </main>
-  );
+      <div className="flex flex-wrap gap-2">
+        {pharmacy.is_verified && <span className="pill pill-stock"><ShieldCheck size={16} aria-hidden="true" />{tr("Verified License", "تصدیق شدہ لائسنس")}</span>}
+        <StockTrust synced={pharmacy.last_synced_at} now={now} language={language} />
+      </div>
+    </section>
+
+    <section className="patient-card mt-5 p-5 sm:p-6" aria-labelledby="bulk-heading">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="bulk-heading" className="text-2xl font-bold">{tr("Bulk Paste Stock", "اسٹاک کی فہرست پیسٹ کریں")}</h2>
+        <label className="button button-outlined relative focus-within:outline-2 focus-within:outline-emerald-700">
+          <FileUp size={19} aria-hidden="true" />{reading ? tr("Reading file…", "فائل پڑھی جا رہی ہے…") : tr("Upload Excel or CSV", "ایکسل یا سی ایس وی اپ لوڈ کریں")}
+          <input type="file" className="absolute inset-0 w-full cursor-pointer opacity-0" accept=".xlsx,.csv" disabled={reading || busy} aria-label={tr("Upload Excel or CSV", "ایکسل یا سی ایس وی اپ لوڈ کریں")}
+            onChange={(event) => { void chooseFile(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
+        </label>
+      </div>
+      <label className="clinical-label mt-3">
+        {tr("Paste from Excel or WhatsApp", "ایکسل یا واٹس ایپ سے پیسٹ کریں")}
+        <textarea className="clinical-input min-h-28" rows={4} maxLength={100_000} disabled={busy || reading} dir="auto" value={text}
+          placeholder={"Medicine Name, Price, In Stock\nAugmentin Tablets 625mg, 301.78, In Stock"}
+          onChange={(event) => { setText(event.target.value); setUpload(null); setStatus(null); }} />
+      </label>
+      <p className="mt-2 text-sm text-slate-600">{tr("Use Medicine Name, Price, In Stock or one medicine per line. Names alone mark stock as available and keep the existing price. Only the previewed matches are published.", "دوا کا نام، قیمت اور اسٹاک لکھیں یا ہر سطر میں ایک نام دیں۔ صرف نام درج کرنے سے دوا دستیاب ہو گی اور پرانی قیمت برقرار رہے گی۔ صرف ملنے والی ادویات شائع ہوں گی۔")}</p>
+      {upload && <p className="mt-2 text-sm font-semibold"><bdi>{upload.name}</bdi></p>}
+      {preview?.exceeded && <p role="alert" className="mt-2 text-rose-800">{limitMessage}</p>}
+      {status && <p role="status" className={`mt-3 font-semibold ${status === "saved" || status === "reload" ? "text-emerald-800" : "text-rose-800"}`}>{statuses[status]}</p>}
+      {preview && preview.rows.length > 0 && <>
+        <h3 className="mt-5 font-bold">{tr("Stock preview", "اسٹاک کا پیش منظر")} · {matched.length}/{preview.rows.length}</h3>
+        <div className="mt-2 max-h-96 overflow-auto rounded-xl border border-slate-200">
+          <table className="clinical-table w-full text-sm">
+            <thead className="sticky top-0 bg-slate-50"><tr><th>{tr("Entered medicine", "درج دوا")}</th><th>{tr("Catalog match", "کیٹلاگ کی دوا")}</th><th>{tr("Price", "قیمت")}</th><th>{tr("Stock", "اسٹاک")}</th></tr></thead>
+            <tbody>{preview.rows.map(({ name, medicine, issue, price, inStock }, index) => <tr key={index}>
+              <td><bdi>{name}</bdi></td>
+              <td>{issue ? <span className="font-semibold text-rose-800">{issues[issue]}</span> : <bdi>{medicine?.brand_name} · {medicine?.pack_size}</bdi>}</td>
+              <td>{issue ? "—" : price === null ? tr("Keep current", "پرانی قیمت") : <bdi>PKR {formatPkr(price)}</bdi>}</td>
+              <td>{issue ? "—" : <span className={`pill ${inStock ? "pill-stock" : "pill-out"}`}>{stockLabel(inStock)}</span>}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </>}
+      <button type="button" className="button button-primary mt-4" disabled={busy || reading || !matched.length || preview?.exceeded} onClick={() => void publish()}>
+        {busy ? tr("Saving…", "محفوظ ہو رہا ہے…") : tr("Publish Store Stock", "اسٹور کا اسٹاک شائع کریں")}
+      </button>
+    </section>
+
+    <section className="mt-6" aria-labelledby="store-stock-heading">
+      <h2 id="store-stock-heading" className="mb-3 text-xl font-bold">{tr("Current store stock", "اسٹور کا موجودہ اسٹاک")}</h2>
+      {inventory.length === 0 && <p className="text-slate-600">{tr("Publish your first stock list to get started.", "شروع کرنے کے لیے اپنی پہلی فہرست شائع کریں۔")}</p>}
+      <ul className="grid gap-3 md:grid-cols-2">{inventory.map((entry) => {
+        const medicine = medicines.get(entry.medicine_id);
+        if (!medicine) return null;
+        return <li key={entry.id}><button type="button" disabled={busy} aria-pressed={entry.in_stock} onClick={() => void toggle(entry)}
+          className="patient-card flex min-h-18 w-full items-center justify-between gap-3 px-4 py-3 text-start enabled:cursor-pointer enabled:hover:border-emerald-600">
+          <span><bdi className="block font-bold">{medicine.brand_name}</bdi><bdi className="block text-sm text-slate-600">{medicine.pack_size}{entry.listed_price_pkr !== null && ` · PKR ${formatPkr(entry.listed_price_pkr)}`}</bdi></span>
+          <span className={`pill shrink-0 ${entry.in_stock ? "pill-stock" : "pill-out"}`}>{stockLabel(entry.in_stock)}</span>
+        </button></li>;
+      })}</ul>
+    </section>
+  </ClinicalShell>;
 }
 
-export default function PartnerStockPage() {
-  return (
-    <Suspense fallback={<div className="p-6 text-slate-300">Loading pharmacy portal...</div>}>
-      <PartnerStockContent />
-    </Suspense>
-  );
+export default function PartnerPage() {
+  return <Suspense fallback={<ClinicalShell /> }><Dashboard /></Suspense>;
 }

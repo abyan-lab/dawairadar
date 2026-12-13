@@ -22,6 +22,14 @@ Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` for live pati
 
 Live location requires HTTPS or localhost. Pickup uses the pharmacy’s WhatsApp number from Supabase. The basket compares each available pack’s listed price with its stored DRAP ceiling. Missing listed prices are left for the pharmacy to confirm.
 
+## Release 2.2
+
+Apply [the Release 2.2 migration](supabase/migrations/20261213120000_release_2_2.sql) to the existing Supabase database before deploying the app. Keep `SUPABASE_SERVICE_ROLE_KEY` and `ADMIN_PIN` on the server. The founder signs in at `/admin`; approved pharmacies use their Partner Token or magic link from `/partner`.
+
+Stock uploads use the first worksheet and accept Excel, CSV, and pasted spreadsheet rows. Each batch can contain up to 500 entries. Use `Medicine Name, Price, In Stock` or one medicine name per line. A name without a price preserves the store price and marks it in stock. Include the pack size when the same brand has multiple packs. Publishing updates matched rows and leaves unlisted medicines in place.
+
+Reference photos use HTTPS pack-photo URLs. Patient review ratings summarize submitted reports. Recent review tags cover the last 30 days.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

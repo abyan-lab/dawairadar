@@ -1,11 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
+import type { ReviewTag } from "./release";
 
 export type Coordinates = { lat: number; lng: number };
 export type Category = "all" | "fever" | "antibiotic" | "stomach" | "diabetes";
-export type Medicine = { id: string; brand: string; formula: string; pack: string; category: string; mrp: number | null };
+export type Medicine = { id: string; brand: string; formula: string; pack: string; category: string; mrp: number | null; nameUr?: string | null; imageUrl?: string | null };
 export type Pharmacy = {
   id: string; name: string; neighborhood: string; coordinates: Coordinates | null;
   whatsapp: string | null; opens: string | null; closes: string | null;
+  lastSyncedAt?: string | null; rating?: number; reviewCount?: number; recentTags?: ReviewTag[];
 };
 export type Listing = { id: string; medicine: Medicine; pharmacy: Pharmacy; inStock: boolean; price: number | null };
 export type BasketLine = { medicine: Medicine; quantity: number };
@@ -17,28 +19,51 @@ export const supabase = url && key ? createClient(url, key) : null;
 type PharmacyRow = {
   id: string; name: string; neighborhood: string; lat: number; lng: number;
   whatsapp_number: string | null; open_time: string | null; close_time: string | null;
+  last_synced_at: string | null; location_confirmed: boolean;
 };
 type MedicineRow = {
   id: string; brand_name: string; generic_formula: string; pack_size: string;
   category: string; drap_mrp_pkr: number | null;
+  name_ur: string | null; image_url: string | null;
 };
 type InventoryRow = {
   id: string; in_stock: boolean; listed_price_pkr: number | null;
   pharmacies: PharmacyRow | PharmacyRow[] | null;
   medicines: MedicineRow | MedicineRow[] | null;
 };
+type ReviewRow = { pharmacy_id: string; rating: number; review_count: number; recent_tags: ReviewTag[] };
 
 export async function readInventory(client: NonNullable<typeof supabase>) {
-  const { data, error } = await client.from("pharmacy_inventory")
-    .select("id, in_stock, listed_price_pkr, pharmacies!inner(id, name, neighborhood, lat, lng, whatsapp_number, open_time, close_time), medicines!inner(id, brand_name, generic_formula, category, pack_size, drap_mrp_pkr)")
-    .order("id")
-    .overrideTypes<InventoryRow[], { merge: false }>();
-  if (error) throw error;
+  const rows: InventoryRow[] = [];
+  const size = 500;
+  for (let offset = 0; ; offset += size) {
+    const { data, error } = await client.from("pharmacy_inventory")
+      .select("id, in_stock, listed_price_pkr, pharmacies!inner(id, name, neighborhood, lat, lng, whatsapp_number, open_time, close_time, last_synced_at, location_confirmed), medicines!inner(id, brand_name, generic_formula, category, pack_size, drap_mrp_pkr, name_ur, image_url)")
+      .eq("pharmacies.city", "Peshawar").order("id").range(offset, offset + size - 1)
+      .overrideTypes<InventoryRow[], { merge: false }>();
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < size) break;
+  }
+  const ratings = new Map<string, ReviewRow>();
+  if (rows.length) {
+    const ids = [...new Set(rows.flatMap(({ pharmacies }) => {
+      const pharmacy = Array.isArray(pharmacies) ? pharmacies[0] : pharmacies;
+      return pharmacy ? [pharmacy.id] : [];
+    }))];
+    const batches = Array.from({ length: Math.ceil(ids.length / 100) }, (_, index) => ids.slice(index * 100, index * 100 + 100));
+    const summaries = await Promise.all(batches.map((batch) => client.from("pharmacy_review_summary")
+      .select("pharmacy_id, rating, review_count, recent_tags").in("pharmacy_id", batch).overrideTypes<ReviewRow[], { merge: false }>()));
+    for (const { data } of summaries) {
+      for (const row of data ?? []) ratings.set(row.pharmacy_id, row);
+    }
+  }
 
-  return data.flatMap((row): Listing[] => {
+  return rows.flatMap((row): Listing[] => {
     const pharmacy = Array.isArray(row.pharmacies) ? row.pharmacies[0] : row.pharmacies;
     const medicine = Array.isArray(row.medicines) ? row.medicines[0] : row.medicines;
     if (!pharmacy || !medicine) return [];
+    const rating = ratings.get(pharmacy.id);
 
     return [{
       id: row.id,
@@ -47,12 +72,14 @@ export async function readInventory(client: NonNullable<typeof supabase>) {
       medicine: {
         id: medicine.id, brand: medicine.brand_name, formula: medicine.generic_formula,
         pack: medicine.pack_size, category: medicine.category, mrp: medicine.drap_mrp_pkr,
+        nameUr: medicine.name_ur, imageUrl: medicine.image_url,
       },
       pharmacy: {
         id: pharmacy.id, name: pharmacy.name, neighborhood: pharmacy.neighborhood,
-        coordinates: { lat: pharmacy.lat, lng: pharmacy.lng },
+        coordinates: pharmacy.location_confirmed ? { lat: pharmacy.lat, lng: pharmacy.lng } : null,
         whatsapp: whatsappNumber(pharmacy.whatsapp_number),
         opens: pharmacy.open_time?.slice(0, 5) ?? null, closes: pharmacy.close_time?.slice(0, 5) ?? null,
+        lastSyncedAt: pharmacy.last_synced_at, rating: rating?.rating, reviewCount: rating?.review_count, recentTags: rating?.recent_tags,
       },
     }];
   });

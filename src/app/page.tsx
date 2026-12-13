@@ -1,17 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
-  Activity, ArrowUpRight, Check, ChevronDown, Clock3, Cross, Droplet, LayoutGrid, LocateFixed,
-  MapPin, Navigation, Pill, Plus, Search, ShieldCheck, Store, Utensils,
+  Activity, ArrowUpRight, Check, ChevronDown, Clock3, Droplet, LayoutGrid, LocateFixed,
+  MapPin, MessageSquare, Navigation, Pill, Plus, Search, ShieldCheck, Star, Store, Utensils,
 } from "lucide-react";
 import {
   categoryFor, demoListings, directionsUrl, distanceKm, formatPkr, isOpenAt, priceCheck, readInventory, supabase,
   type BasketLine, type Category, type Coordinates, type Listing, type Medicine,
 } from "./inventory";
 import { MedicineBasket } from "./medicine-basket";
-import { areaLabel, cities, copy, type City, type Language } from "./patient-copy";
+import { areaLabel, cities, copy, type City } from "./patient-copy";
+import { ClinicalHeader, jsonRequest, useClinicalLanguage } from "./clinical";
+import { MedicinePhoto } from "./medicine-photo";
+import { PatientFeedback, usePendingPickups, type FeedbackTarget } from "./patient-feedback";
+import { reviewLabel } from "./review-copy";
+import { StockTrust, useStockClock } from "./trust";
 
 const categories = [
   { id: "all", icon: LayoutGrid }, { id: "fever", icon: Activity }, { id: "antibiotic", icon: Pill },
@@ -38,7 +43,7 @@ function subscribeToMinute(callback: () => void) {
 }
 
 function searchableText({ medicine, pharmacy }: Listing) {
-  const text = `${medicine.brand} ${medicine.formula} ${medicine.pack} ${pharmacy.name} ${pharmacy.neighborhood}`.toLowerCase();
+  const text = `${medicine.brand} ${medicine.nameUr ?? ""} ${medicine.formula} ${medicine.pack} ${pharmacy.name} ${pharmacy.neighborhood}`.toLowerCase();
   const aliases = Object.entries(urduTerms).filter(([word]) => text.includes(word)).map(([, alias]) => alias);
   return [text, areaLabel(pharmacy.neighborhood, "ur"), ...aliases].join(" ");
 }
@@ -46,7 +51,7 @@ function searchableText({ medicine, pharmacy }: Listing) {
 type InventoryState = { listings: Listing[]; source: "loading" | "live" | "offline" | "stale" | "preview" };
 
 export default function Home() {
-  const [language, setLanguage] = useState<Language>("en");
+  const { language, dir, tr } = useClinicalLanguage();
   const [inventory, setInventory] = useState<InventoryState>(supabase
     ? { listings: [], source: "loading" }
     : { listings: demoListings, source: "preview" });
@@ -61,19 +66,17 @@ export default function Home() {
   const [coordinates, setCoordinates] = useState<Coordinates | null>(null);
   const [gpsStatus, setGpsStatus] = useState<"locating" | "gpsUnsupported" | "gpsDenied" | "gpsError" | null>(null);
   const [basket, setBasket] = useState<BasketLine[]>([]);
+  const [feedback, setFeedback] = useState<FeedbackTarget | null>(null);
+  const pickups = usePendingPickups();
+  const [requestingMedicine, setRequestingMedicine] = useState<string | null>(null);
+  const [medicineRequestError, setMedicineRequestError] = useState<string | null>(null);
+  const [requestedMedicines, setRequestedMedicines] = useState<string[]>([]);
+  const lastSearch = useRef("");
   const nowMinutes = useSyncExternalStore(subscribeToMinute, getMinutes, () => null);
+  const now = useStockClock();
   const { listings, source } = inventory;
   const demo = source === "preview";
   const t = copy[language];
-
-  useEffect(() => {
-    document.documentElement.lang = language;
-    document.documentElement.dir = language === "ur" ? "rtl" : "ltr";
-    return () => {
-      document.documentElement.lang = "en";
-      document.documentElement.dir = "ltr";
-    };
-  }, [language]);
 
   useEffect(() => {
     const client = supabase;
@@ -99,9 +102,11 @@ export default function Home() {
       .on("postgres_changes", { event: "*", schema: "public", table: "pharmacy_inventory" }, refresh)
       .subscribe((status) => { if (status === "SUBSCRIBED") void refresh(); });
     const interval = window.setInterval(refresh, 60_000);
+    window.addEventListener("dawairadar-inventory-changed", refresh);
     return () => {
       active = false;
       window.clearInterval(interval);
+      window.removeEventListener("dawairadar-inventory-changed", refresh);
       void client.removeChannel(channel);
     };
   }, []);
@@ -117,6 +122,22 @@ export default function Home() {
     return result;
   }, [coordinates, listings]);
   const activeArea = areas.includes(area) ? area : "";
+  const trimmedQuery = query.trim().replace(/\s+/g, " ");
+  const demandKey = `${trimmedQuery.toLowerCase()}/${activeArea}`;
+  useEffect(() => {
+    if (trimmedQuery.length < 2) {
+      lastSearch.current = "";
+      return;
+    }
+    const key = trimmedQuery.toLowerCase();
+    const timer = window.setTimeout(() => {
+      if (lastSearch.current === key) return;
+      lastSearch.current = key;
+      void jsonRequest("/api/patient", "POST", { action: "search" }).catch(() => {});
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [trimmedQuery]);
+
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const matches = listings.filter((item) =>
@@ -176,25 +197,20 @@ export default function Home() {
     }
   }
 
+  async function requestMedicine() {
+    if (trimmedQuery.length < 2 || requestingMedicine || requestedMedicines.includes(demandKey)) return;
+    setRequestingMedicine(demandKey);
+    setMedicineRequestError(null);
+    try {
+      await jsonRequest("/api/patient", "POST", { action: "unmet_demand", query: trimmedQuery, neighborhood: activeArea || "Peshawar" });
+      setRequestedMedicines((previous) => [...previous, demandKey]);
+    } catch { setMedicineRequestError(demandKey); }
+    finally { setRequestingMedicine(null); }
+  }
+
   return (
-    <main className="patient-page" lang={language} dir={language === "ur" ? "rtl" : "ltr"}>
-      <header className="patient-header">
-        <div className="patient-width flex min-h-18 items-center justify-between gap-3" dir="ltr">
-          <Link href="/" className="brand" aria-label={t.home}>
-            <span className="brand-mark"><Cross size={21} strokeWidth={2.6} aria-hidden="true" /></span>
-            <span dir="ltr">Dawai<span className="text-emerald-700">Radar</span></span>
-          </Link>
-          <div className="flex items-center gap-4">
-            <Link href="/partner/demo-peshawar" dir={language === "ur" ? "rtl" : "ltr"} className="hidden min-h-12 items-center gap-1.5 font-semibold text-slate-600 hover:text-emerald-800 md:inline-flex">
-              {t.portal}<ArrowUpRight size={15} aria-hidden="true" className="rtl:-scale-x-100" />
-            </Link>
-            <div className="language-toggle" dir="ltr">
-              <button type="button" lang="en" aria-pressed={language === "en"} onClick={() => setLanguage("en")}>English</button>
-              <button type="button" lang="ur" aria-pressed={language === "ur"} onClick={() => setLanguage("ur")}>اردو</button>
-            </div>
-          </div>
-        </div>
-      </header>
+    <main className="patient-page" lang={language} dir={dir}>
+      <ClinicalHeader partnerLink />
 
       <div className="patient-width">
         <section className="patient-hero">
@@ -237,7 +253,7 @@ export default function Home() {
           <label id="search-label" htmlFor="medicine-search" className="block font-bold">{t.search}</label>
           <div className="search-field mt-2">
             <Search size={22} aria-hidden="true" />
-            <input id="medicine-search" type="search" dir="auto" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t.placeholder} />
+            <input id="medicine-search" type="search" dir="auto" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} placeholder={t.placeholder} />
           </div>
           <h2 className="mt-5 mb-2.5 font-bold">{t.category}</h2>
           <div className="category-grid">
@@ -272,6 +288,13 @@ export default function Home() {
               <Search className="mx-auto mb-3 text-slate-500" size={25} aria-hidden="true" />
               <p className="text-lg font-bold">{source === "loading" || source === "offline" ? t[source] : listings.length === 0 ? t.emptyInventory : t.noMatches}</p>
               {listings.length > 0 && <p className="mt-1 text-slate-600">{t.tryAgain}</p>}
+              {trimmedQuery.length >= 2 && (source === "live" || source === "stale") && <>
+                {requestedMedicines.includes(demandKey) ? <p role="status" className="mt-3 font-semibold text-emerald-800">{tr("Medicine request received.", "دوا کی درخواست موصول ہو گئی۔")}</p>
+                  : <button type="button" className="button button-primary mt-3" disabled={requestingMedicine !== null} onClick={() => void requestMedicine()}>
+                    {requestingMedicine === demandKey ? tr("Sending request…", "درخواست بھیجی جا رہی ہے…") : tr("Request This Medicine", "اس دوا کی درخواست کریں")}
+                  </button>}
+                {medicineRequestError === demandKey && <p role="status" className="mt-2 text-rose-800">{tr("Could not request the medicine. Try again.", "درخواست نہیں بھیجی جا سکی۔ دوبارہ کوشش کریں۔")}</p>}
+              </>}
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
@@ -284,12 +307,23 @@ export default function Home() {
                 return (
                   <article key={item.id} className="patient-card flex min-w-0 flex-col p-4 sm:p-5">
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="text-xl leading-tight font-bold"><bdi>{medicine.brand}</bdi></h3>
-                        <p className="mt-1 text-slate-600"><bdi>{medicine.formula} · {medicine.pack}</bdi></p>
+                      <div className="flex min-w-0 items-start gap-3">
+                        <MedicinePhoto src={medicine.imageUrl} alt={tr(`${medicine.brand} reference pack`, `${medicine.brand} کے پیک کی تصویر`)} category={categoryFor(medicine)} />
+                        <div className="min-w-0">
+                          <h3 className="text-xl leading-tight font-bold"><bdi>{language === "ur" && medicine.nameUr ? medicine.nameUr : medicine.brand}</bdi></h3>
+                          <p className="mt-1 text-slate-600"><bdi>{medicine.formula} · {medicine.pack}</bdi></p>
+                          <p className="mt-1 text-sm text-slate-600">{tr("Verify the mg strength on the physical pack.", "دوا کے اصل پیک پر ملی گرام کی طاقت ضرور چیک کریں۔")}</p>
+                        </div>
                       </div>
                       <span className={`pill ${item.inStock ? "pill-stock" : "pill-out"}`}><span className="h-2 w-2 rounded-full bg-current" />{item.inStock ? t.inStock : t.outOfStock}</span>
                     </div>
+                    {!demo && <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                      <StockTrust synced={pharmacy.lastSyncedAt ?? null} now={now} language={language} />
+                      {pharmacy.rating !== undefined && <span className="pill pill-neutral" aria-label={tr(`Stock accuracy ${pharmacy.rating} out of 5 from ${pharmacy.reviewCount} reviews`, `اسٹاک کی درستگی ۵ میں سے ${pharmacy.rating}`)}>
+                        <Star size={15} className="fill-amber-400 text-amber-800" aria-hidden="true" /><bdi>{Number(pharmacy.rating).toFixed(1)}</bdi>
+                      </span>}
+                      {pharmacy.recentTags?.map((tag) => <span key={tag} className={`pill ${tag === "out_on_arrival" ? "pill-out" : "pill-stock"}`}>{reviewLabel(tag, language)}</span>)}
+                    </div>}
                     <div className="mt-4 flex items-start gap-2.5">
                       <Store size={20} className="mt-0.5 shrink-0 text-slate-500" aria-hidden="true" />
                       <div>
@@ -328,11 +362,19 @@ export default function Home() {
           )}
         </section>
         <footer className="mt-9 flex flex-wrap justify-between gap-2 border-t border-slate-200 py-5 text-sm text-slate-600">
-          <span>{t.footer}</span>
+          <div className="w-full">{t.footer}</div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="button button-outlined" onClick={() => setFeedback("app")}><MessageSquare size={17} aria-hidden="true" />{tr("Leave App Feedback", "ایپ کے بارے میں رائے دیں")}</button>
+            <Link href="/privacy" className="button button-outlined">{tr("Privacy", "رازداری")}</Link>
+            {pickups.filter(({ pharmacyId }, index) => pickups.findIndex((pickup) => pickup.pharmacyId === pharmacyId) === index).map((pickup) =>
+              <button key={pickup.receipt} type="button" className="button button-outlined" onClick={() => setFeedback(pickup)}>{tr("Rate Stock Accuracy", "اسٹاک کی درستگی پر رائے دیں")} · <bdi>{pickup.pharmacyName}</bdi></button>)}
+          </div>
           <a href="https://e.dra.gov.pk/public/price" target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center gap-1 font-semibold text-emerald-800 underline underline-offset-4">{t.index}<ArrowUpRight size={15} aria-hidden="true" className="rtl:-scale-x-100" /></a>
         </footer>
       </div>
-      <MedicineBasket basket={basket} listings={listings} distances={distances} coordinates={coordinates} changeQuantity={changeQuantity} language={language} demo={demo} />
+      <MedicineBasket basket={basket} listings={listings} distances={distances} coordinates={coordinates} changeQuantity={changeQuantity} language={language} demo={demo}
+        pickups={pickups} review={(pickup) => setFeedback(pickup)} />
+      {feedback && <PatientFeedback target={feedback} close={() => setFeedback(null)} />}
     </main>
   );
 }
