@@ -9,11 +9,10 @@ export type Medicine = { id: string; brand: string; formula: string; pack: strin
 export type Pharmacy = {
   id: string; name: string; neighborhood: string; coordinates: Coordinates | null; address?: string;
   city?: string; verified?: boolean;
-  whatsapp: string | null; opens: string | null; closes: string | null;
+  phone?: string | null; whatsapp: string | null; opens: string | null; closes: string | null;
   lastSyncedAt?: string | null; rating?: number; reviewCount?: number; recentTags?: ReviewTag[];
 };
 export type Listing = { id: string; medicine: Medicine; pharmacy: Pharmacy; inStock: boolean; price: number | null; unreported?: boolean };
-export type ChecklistLine = { medicine: Medicine; quantity: number };
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -21,14 +20,14 @@ export const supabase = url && key ? createClient(url, key) : null;
 
 type PharmacyRow = {
   id: string; name: string; neighborhood: string; address: string; city: string; is_verified: boolean; lat: number; lng: number;
-  whatsapp_number: string | null; open_time: string | null; close_time: string | null;
+  phone: string | null; whatsapp_number: string | null; open_time: string | null; close_time: string | null;
   last_synced_at: string | null; location_confirmed: boolean;
 };
 type InventoryRow = {
   id: string; pharmacy_id: string; medicine_id: string; in_stock: boolean; listed_price_pkr: number | null;
 };
 type ReviewRow = { pharmacy_id: string; rating: number; review_count: number; recent_tags: ReviewTag[] };
-const publicStoreColumns = "id, name, neighborhood, address, city, is_verified, lat, lng, whatsapp_number, open_time, close_time, last_synced_at, location_confirmed";
+const publicStoreColumns = "id, name, neighborhood, address, city, is_verified, lat, lng, phone, whatsapp_number, open_time, close_time, last_synced_at, location_confirmed";
 
 function listedPrice(value: number | string | null | undefined) {
   if (value == null || (typeof value === "string" && !value.trim())) return null;
@@ -48,7 +47,8 @@ function toPharmacy(store: PharmacyRow, rating?: ReviewRow): Pharmacy {
     id: store.id, name: store.name, neighborhood: store.neighborhood, address: store.address,
     city: store.city, verified: store.is_verified,
     coordinates: store.location_confirmed ? { lat: store.lat, lng: store.lng } : null,
-    whatsapp: whatsappNumber(store.whatsapp_number),
+    phone: contactNumber(store.phone) ?? contactNumber(store.whatsapp_number),
+    whatsapp: contactNumber(store.whatsapp_number),
     opens: store.open_time?.slice(0, 5) ?? null, closes: store.close_time?.slice(0, 5) ?? null,
     lastSyncedAt: store.last_synced_at, rating: rating?.rating, reviewCount: rating?.review_count, recentTags: rating?.recent_tags,
   };
@@ -145,8 +145,10 @@ export async function readStorefront(slug: string): Promise<Storefront | null> {
   return { pharmacy, listings };
 }
 
-function whatsappNumber(value: string | null) {
-  let digits = value?.replace(/\D/g, "") ?? "";
+function contactNumber(value: string | null | undefined) {
+  const text = value?.trim();
+  if (!text || !/^\+?[\d\s().-]+$/.test(text)) return null;
+  let digits = text.replace(/\D/g, "");
   if (digits.startsWith("00")) digits = digits.slice(2);
   if (digits.startsWith("0")) digits = `92${digits.slice(1)}`;
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
@@ -196,35 +198,6 @@ export function priceCheck({ price, medicine }: Listing) {
   return price <= medicine.mrp ? "within" : "above";
 }
 
-export function rankPharmacies(listings: Listing[], checklist: ChecklistLine[], distances: Map<string, number>) {
-  if (!checklist.length) return [];
-
-  const stock = new Map<string, { pharmacy: Pharmacy; medicines: Map<string, Listing> }>();
-  for (const listing of listings) {
-    if (!listing.inStock) continue;
-    const { pharmacy, medicine } = listing;
-    if (!stock.has(pharmacy.id)) stock.set(pharmacy.id, { pharmacy, medicines: new Map() });
-    stock.get(pharmacy.id)?.medicines.set(medicine.id, listing);
-  }
-
-  return Array.from(stock.values()).flatMap(({ pharmacy, medicines }) => {
-    const available = checklist.flatMap((line) => {
-      const listing = medicines.get(line.medicine.id);
-      return listing ? [{ line, listing }] : [];
-    });
-    if (!available.length) return [];
-    const missing = checklist.filter(({ medicine }) => !medicines.has(medicine.id));
-    const total = available.every(({ listing }) => listing.price !== null)
-      ? available.reduce((sum, { line, listing }) => sum + Math.round((listing.price ?? 0) * 100) * line.quantity, 0) / 100
-      : null;
-    const checks = available.map(({ listing }) => priceCheck(listing));
-    const ceiling = checks.includes("above") ? "above" : checks.includes("unknown") ? "unknown" : "within";
-    return [{ pharmacy, available, missing, total, ceiling } as const];
-  }).sort((a, b) => b.available.length - a.available.length
-    || (distances.get(a.pharmacy.id) ?? Infinity) - (distances.get(b.pharmacy.id) ?? Infinity)
-    || a.pharmacy.name.localeCompare(b.pharmacy.name));
-}
-
 export const formatPkr = new Intl.NumberFormat("en-PK", { maximumFractionDigits: 2 }).format;
 
 export function shareListingUrl({ pharmacy, medicine, price, inStock, unreported }: Listing, language: Language, demo: boolean) {
@@ -248,23 +221,17 @@ export function shareListingUrl({ pharmacy, medicine, price, inStock, unreported
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
-export function pickupUrl(offer: ReturnType<typeof rankPharmacies>[number], coordinates: Coordinates | null) {
-  const itemLine = ({ medicine, quantity }: ChecklistLine) =>
-    `- ${quantity}x ${medicine.brand} (${medicine.formula} · ${medicine.pack})`;
-  const text = [
-    `Express pickup — ${offer.pharmacy.name}`,
-    "",
-    "Medicines listed in stock:",
-    ...offer.available.map(({ line }) => itemLine(line)),
-    ...(offer.missing.length ? ["", "Please confirm if these are also available:", ...offer.missing.map(itemLine)] : []),
-    "",
-    offer.total === null ? "Estimated total for in-stock medicines: Please confirm in PKR."
-      : `Estimated total for in-stock medicines: PKR ${formatPkr(offer.total)}`,
-    ...(coordinates ? [`My live location pin: https://www.google.com/maps/search/?api=1&query=${coordinates.lat},${coordinates.lng}`] : []),
-    "",
-    "Assalam-o-Alaikum, I am on my way to pick up this order—please keep it packed at the counter. (Attaching prescription photo below)",
-  ].join("\n");
-  return `https://wa.me/${offer.pharmacy.whatsapp}?text=${encodeURIComponent(text)}`;
+export function medicineDescription(medicine: Medicine) {
+  return `${medicine.brand} (${medicine.formula} · ${medicine.pack})`;
+}
+
+export function counterAvailabilityUrl(pharmacy: Pharmacy, medicines: readonly string[], language: Language) {
+  if (!pharmacy.whatsapp) return null;
+  const intro = language === "ur"
+    ? "السلام علیکم، کیا آپ میرے آنے سے پہلے بتا سکتے ہیں کہ یہ ادویات کاؤنٹر پر دستیاب ہیں؟ اگر ممکن ہو تو براہ کرم انہیں کاؤنٹر پر میرے لیے رکھ دیں۔"
+    : "Assalam-o-Alaikum. Before I travel, could you confirm whether my medicines are available at your counter? If available, please hold them at the counter for pickup.";
+  const text = medicines.length ? [intro, "", ...medicines.map((medicine) => `- ${medicine}`)].join("\n") : intro;
+  return `https://wa.me/${pharmacy.whatsapp}?text=${encodeURIComponent(text)}`;
 }
 
 const demoPharmacies: Pharmacy[] = [

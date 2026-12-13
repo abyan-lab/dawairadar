@@ -20,7 +20,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` for live patient inventory. Apply [the city requests migration](supabase/migrations/20261213_city_requests.sql) to the existing Supabase database before deploying the city request form. Requests record only the selected city and submission time.
 
-Live location requires HTTPS or localhost. Pickup uses the pharmacy’s WhatsApp number from Supabase. The Prescription Checklist compares each available pack’s listed price with its stored DRAP ceiling. Missing listed prices are left for the pharmacy to confirm.
+Live location requires HTTPS or localhost. My Medicine List compares each pack’s listed price with its stored DRAP ceiling. Missing prices are left for the pharmacy to confirm.
 
 ## Release 2.2
 
@@ -39,6 +39,10 @@ The patient catalog shows reported in-stock packs first. Packs without a stock r
 ## Release 2.2.2
 
 Public pharmacy profiles open from patient search results. They use the public pharmacy ID and a name-derived slug, so no database migration is needed beyond the existing releases. The profile shows medicines the pharmacy has published, including those reported out of stock.
+
+## Release 2.2.3
+
+Search for multiple medicines with commas or newlines. Best Single-Store Matches counts each confirmed catalog item once per pharmacy. My Medicine List uses select and remove only, with per-medicine prices and call or WhatsApp actions to confirm counter availability before travel. Hospital filters use a 2 km straight-line radius when the store has confirmed coordinates and matched area descriptions otherwise.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 

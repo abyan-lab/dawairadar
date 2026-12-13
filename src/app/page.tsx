@@ -3,19 +3,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Activity, Check, ChevronDown, Clock3, Droplet, LayoutGrid, LocateFixed,
-  MapPin, MessageCircle, MessageSquare, Navigation, Pill, Plus, Search, ShieldCheck, Star, Store, Utensils,
+  Activity, Check, Clock3, Droplet, LayoutGrid, LocateFixed, MapPin, MessageCircle, MessageSquare,
+  Phone, Pill, Plus, Search, ShieldCheck, Star, Store, Utensils, X,
 } from "lucide-react";
 import {
-  categoryFor, demoListings, directionsUrl, distanceKm, isOpenAt, pharmacyHref, readInventory, shareListingUrl, supabase,
-  type ChecklistLine, type Category, type Coordinates, type Listing, type Medicine,
+  categoryFor, demoListings, distanceKm, isOpenAt, medicineDescription, pharmacyHref, readInventory, shareListingUrl, supabase,
+  type Category, type Coordinates, type Listing, type Medicine,
 } from "./inventory";
-import { PrescriptionChecklist } from "./prescription-checklist";
+import { MyMedicineList } from "./my-medicine-list";
 import { ListingAvailability, ListingPrice } from "./listing-details";
-import { areaLabel, cities, copy } from "./patient-copy";
+import { areaLabel, copy } from "./patient-copy";
 import { ClinicalFooter, ClinicalHeader, jsonRequest, useClinicalLanguage } from "./clinical";
-import { cityKey, expansionCities, expansionCityLabel, requestCityName } from "./city-requests";
 import { MedicinePhoto } from "./medicine-photo";
+import { medicineScore, rankPharmacyMatches, sameFormulaAlternatives, searchKey, searchTerms } from "./medicine-search";
+import { matchesArea, nearbyAreas } from "./nearby-areas";
+import { PharmacyActions } from "./pharmacy-actions";
+import { PharmacyMatches } from "./pharmacy-matches";
 import { PatientFeedback, usePendingPickups, type FeedbackTarget } from "./patient-feedback";
 import { reviewLabel } from "./review-copy";
 import { pakistanMinutes, StockTrust, useStockClock } from "./trust";
@@ -25,21 +28,9 @@ const categories = [
   { id: "all", icon: LayoutGrid }, { id: "fever", icon: Activity }, { id: "antibiotic", icon: Pill },
   { id: "stomach", icon: Utensils }, { id: "diabetes", icon: Droplet },
 ] as const;
-const cityOptions = Object.keys(expansionCities);
 const popularSearches = [
   ["Panadol", "پیناڈول"], ["Augmentin", "اگمنٹن"], ["Risek", "رائزک"], ["Insulin", "انسولین"], ["Brufen", "بروفن"],
 ] as const;
-const urduTerms: Record<string, string> = {
-  panadol: "پیناڈول پیناڈال", paracetamol: "پیراسیٹامول پیراسیٹامال", augmentin: "اگمنٹن آگمینٹن",
-  brufen: "بروفن", risek: "رائزک", glucophage: "گلوکوفیج", insulin: "انسولین",
-};
-
-function searchableText({ medicine, pharmacy }: Listing) {
-  const text = `${medicine.brand} ${medicine.nameUr ?? ""} ${medicine.formula} ${medicine.pack} ${pharmacy.name} ${pharmacy.neighborhood}`.toLowerCase();
-  const aliases = Object.entries(urduTerms).filter(([word]) => text.includes(word)).map(([, alias]) => alias);
-  return [text, areaLabel(pharmacy.neighborhood, "ur"), ...aliases].join(" ");
-}
-
 type InventoryState = { listings: Listing[]; source: "loading" | "live" | "offline" | "stale" | "preview" };
 
 export default function Home() {
@@ -52,27 +43,23 @@ export default function Home() {
   const [area, setArea] = useState("");
   const [inStockOnly, setInStockOnly] = useState(false);
   const [openOnly, setOpenOnly] = useState(false);
-  const [city, setCity] = useState("");
-  const [otherCity, setOtherCity] = useState("");
-  const [requestedCities, setRequestedCities] = useState<string[]>([]);
-  const [request, setRequest] = useState<{ city: string; state: "requesting" | "requestError" } | null>(null);
   const [paging, setPaging] = useState<{ filter: string; limit: number }>({ filter: "", limit: 24 });
   const [coordinates, setCoordinates] = useState<Coordinates | null>(null);
   const [gpsStatus, setGpsStatus] = useState<"locating" | "gpsUnsupported" | "gpsDenied" | "gpsError" | null>(null);
-  const [checklist, setChecklist] = useState<ChecklistLine[]>([]);
+  const [medicines, setMedicines] = useState<Medicine[]>([]);
+  const [toast, setToast] = useState<{ medicine: Medicine } | null>(null);
   const [feedback, setFeedback] = useState<FeedbackTarget | null>(null);
   const pickups = usePendingPickups();
   const [requestingMedicine, setRequestingMedicine] = useState<string | null>(null);
   const [medicineRequestError, setMedicineRequestError] = useState<string | null>(null);
   const [requestedMedicines, setRequestedMedicines] = useState<string[]>([]);
   const lastSearch = useRef("");
+  const search = useRef<HTMLTextAreaElement>(null);
   const now = useStockClock();
   const nowMinutes = pakistanMinutes(now);
   const { listings, source } = inventory;
   const demo = source === "preview";
   const t = copy[language];
-  const requestedCity = requestCityName(city === "other" ? otherCity : city);
-  const requestedCityKey = requestedCity ? cityKey(requestedCity) : "";
 
   useEffect(() => {
     const client = supabase;
@@ -107,6 +94,12 @@ export default function Home() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
   const areas = useMemo(() => [...new Set(listings.map(({ pharmacy }) => pharmacy.neighborhood))].sort(), [listings]);
   const distances = useMemo(() => {
     const result = new Map<string, number>();
@@ -118,8 +111,9 @@ export default function Home() {
     return result;
   }, [coordinates, listings]);
   const activeArea = area.trim().replace(/\s+/g, " ");
-  const trimmedQuery = query.trim().replace(/\s+/g, " ");
-  const demandKey = `${trimmedQuery.toLowerCase()}/${activeArea}`;
+  const terms = useMemo(() => searchTerms(query), [query]);
+  const trimmedQuery = terms.map(({ label }) => label).join(", ");
+  const demandKey = `${searchKey(trimmedQuery)}/${searchKey(activeArea)}`;
   useEffect(() => {
     if (trimmedQuery.length < 2) {
       lastSearch.current = "";
@@ -134,37 +128,58 @@ export default function Home() {
     return () => window.clearTimeout(timer);
   }, [trimmedQuery]);
 
-  const visible = useMemo(() => {
-    const needle = trimmedQuery.toLowerCase();
-    const areaNeedle = area.trim().replace(/\s+/g, " ").toLowerCase();
-    const matches = listings.filter((item) =>
-      (!needle || searchableText(item).includes(needle))
-      && (category === "all" || categoryFor(item.medicine) === category)
-      && (!areaNeedle || `${item.pharmacy.neighborhood} ${areaLabel(item.pharmacy.neighborhood, "ur")} ${item.pharmacy.address ?? ""}`.toLowerCase().includes(areaNeedle))
-      && (!inStockOnly || item.inStock === true)
-      && (!openOnly || isOpenAt(item.pharmacy, nowMinutes) === true));
+  const scopedListings = useMemo(() => listings.filter((item) =>
+    (category === "all" || categoryFor(item.medicine) === category) && matchesArea(item.pharmacy, area)
+    && (!openOnly || isOpenAt(item.pharmacy, nowMinutes) === true)), [area, category, listings, nowMinutes, openOnly]);
+  const visibleCatalog = useMemo(() => {
+    const matches = scopedListings.filter((item) =>
+      !terms.length || terms.some(({ key }) => medicineScore(item.medicine, key) > 0 ||
+        terms.length === 1 && searchKey(`${item.pharmacy.name} ${item.pharmacy.neighborhood} ${areaLabel(item.pharmacy.neighborhood, "ur")}`).includes(key)));
     matches.sort((a, b) => Number(b.inStock) - Number(a.inStock)
       || (distances.get(a.pharmacy.id) ?? Infinity) - (distances.get(b.pharmacy.id) ?? Infinity));
     return matches;
-  }, [area, category, distances, inStockOnly, listings, nowMinutes, openOnly, trimmedQuery]);
+  }, [distances, scopedListings, terms]);
+  const confirmed = visibleCatalog.filter((item) => item.inStock === true).length;
+  const visible = useMemo(() => inStockOnly ? visibleCatalog.filter((item) => item.inStock === true) : visibleCatalog, [inStockOnly, visibleCatalog]);
+  const matches = useMemo(() => terms.length < 2 ? [] : rankPharmacyMatches(visible, terms.map((term) => ({
+    ...term, score: (medicine) => medicineScore(medicine, term.key),
+  })), distances), [distances, terms, visible]);
+  const alternatives = useMemo(() => sameFormulaAlternatives(
+    scopedListings, terms.filter(({ key }) => key.length > 1), inStockOnly,
+  ), [inStockOnly, scopedListings, terms]);
   const filterKey = JSON.stringify([trimmedQuery, category, activeArea, inStockOnly, openOnly]);
   const limit = paging.filter === filterKey ? paging.limit : 24;
-  const quantities = useMemo(() => new Map(checklist.map(({ medicine, quantity }) => [medicine.id, quantity])), [checklist]);
+  const selected = new Set(medicines.map(({ id }) => id));
   const trustPillars = [
     [ShieldCheck, tr("DRAP Price Verified", "سرکاری قیمت کی تصدیق")],
-    [MessageCircle, tr("Direct Pharmacy WhatsApp", "اسٹور سے براہ راست واٹس ایپ")],
+    [Phone, tr("Direct Pharmacy Call & WhatsApp", "اسٹور سے براہ راست فون اور واٹس ایپ")],
     [Activity, tr("Real-Time Peshawar Stock", "پشاور میں اسٹاک کی تازہ معلومات")],
   ] as const;
 
-  function changeQuantity(medicine: Medicine, change: number) {
-    setChecklist((current) => {
-      const line = current.find((item) => item.medicine.id === medicine.id);
-      if (!line) return change > 0 ? [...current, { medicine, quantity: change }] : current;
-      const quantity = line.quantity + change;
-      return quantity < 1
-        ? current.filter((item) => item !== line)
-        : current.map((item) => item === line ? { medicine, quantity } : item);
-    });
+  function removeMedicine(medicine: Medicine) {
+    setMedicines((current) => current.filter(({ id }) => id !== medicine.id));
+    setToast(null);
+  }
+
+  function toggleMedicine(medicine: Medicine) {
+    if (selected.has(medicine.id)) {
+      removeMedicine(medicine);
+      return;
+    }
+    setMedicines((current) => current.some(({ id }) => id === medicine.id) ? current : [...current, medicine]);
+    setToast({ medicine });
+  }
+
+  function clearSearch() {
+    setQuery("");
+    search.current?.focus();
+  }
+
+  function resetFilters() {
+    setArea("");
+    setCategory("all");
+    setInStockOnly(false);
+    setOpenOnly(false);
   }
 
   function toggleLocation() {
@@ -188,24 +203,12 @@ export default function Home() {
     );
   }
 
-  async function requestCity() {
-    if (!requestedCity || request?.state === "requesting" || requestedCities.includes(requestedCityKey)) return;
-    setRequest({ city: requestedCityKey, state: "requesting" });
-    try {
-      await jsonRequest("/api/patient", "POST", { action: "city_request", city: requestedCity });
-      setRequestedCities((current) => [...current, requestedCityKey]);
-      setRequest(null);
-    } catch {
-      setRequest({ city: requestedCityKey, state: "requestError" });
-    }
-  }
-
   async function requestMedicine() {
     if (trimmedQuery.length < 2 || requestingMedicine || requestedMedicines.includes(demandKey)) return;
     setRequestingMedicine(demandKey);
     setMedicineRequestError(null);
     try {
-      await jsonRequest("/api/patient", "POST", { action: "unmet_demand", query: trimmedQuery, neighborhood: activeArea || "Peshawar" });
+      await jsonRequest("/api/patient", "POST", { action: "unmet_demand", query: trimmedQuery.slice(0, 200), neighborhood: activeArea || "Peshawar" });
       setRequestedMedicines((previous) => [...previous, demandKey]);
     } catch { setMedicineRequestError(demandKey); }
     finally { setRequestingMedicine(null); }
@@ -224,66 +227,56 @@ export default function Home() {
             </h1>
             <p className="mt-3 text-lg font-bold text-emerald-800">{launchStatus[language]}</p>
             <p className="mt-3 max-w-132 leading-relaxed text-slate-600 sm:mt-4 sm:text-lg">{t.intro}</p>
+            <ul className="mt-4 flex flex-wrap gap-2" aria-label={tr("DawaiRadar service features", "دوائی ریڈار کی سہولیات")}>
+              {trustPillars.map(([Icon, label]) => <li key={label} className="pill value-pill">
+                <Icon size={15} aria-hidden="true" />{label}
+              </li>)}
+            </ul>
           </div>
-          <div className="location-panel">
-            <div className="flex items-center justify-between gap-3">
-              <label htmlFor="city-selector" className="flex items-center gap-2 font-bold"><MapPin size={20} className="text-emerald-700" aria-hidden="true" />{tr("Request Your City", "اپنے شہر کی درخواست دیں")}</label>
-              <span className="pill pill-stock">{tr("Peshawar live", `${cities.Peshawar} میں فعال`)}</span>
+          <section className="location-panel" aria-labelledby="peshawar-network">
+            <h2 id="peshawar-network" className="flex items-center gap-2 text-lg font-bold">
+              <MapPin size={20} className="text-emerald-700" aria-hidden="true" />{tr("Peshawar Live Network", "پشاور کا لائیو نیٹ ورک")}
+            </h2>
+            <button type="button" className="button button-primary mt-3 w-full" onClick={toggleLocation} disabled={gpsStatus === "locating"} aria-pressed={!!coordinates}>
+              <LocateFixed size={20} aria-hidden="true" />{t[gpsStatus === "locating" ? gpsStatus : coordinates ? "gpsOff" : "gps"]}
+            </button>
+            {(gpsStatus && gpsStatus !== "locating" || coordinates) && <p role="status" className="mt-2 text-sm text-slate-700">{gpsStatus ? t[gpsStatus] : tr("In-stock results first, nearest within each group.", "دستیاب ادویات پہلے، ہر گروپ میں قریبی اسٹور پہلے۔")}</p>}
+            <label className="clinical-label mt-3">{tr("Area / Neighborhood", "علاقہ یا محلہ")}
+              <input type="search" list="known-neighborhoods" className="clinical-input" maxLength={100} dir="auto" value={area}
+                placeholder={tr("Type area, e.g. Hayatabad, Dabgari, Saddar…", "علاقہ لکھیں، مثلاً حیات آباد، ڈبگری، صدر…")}
+                onChange={(event) => setArea(event.target.value)} />
+              <datalist id="known-neighborhoods">{areas.map((name) => <option key={name} value={areaLabel(name, language)} />)}</datalist>
+            </label>
+            <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={tr("Quick area filters", "علاقہ فوراً منتخب کریں")}>
+              {nearbyAreas.map((option) => {
+                const active = [option.en, option.ur].some((name) => searchKey(area) === searchKey(name));
+                return <button type="button" key={option.en} className="button button-outlined popular-search text-sm" aria-pressed={active}
+                  onClick={() => setArea(active ? "" : option[language])}>{option[language]}</button>;
+              })}
             </div>
-            <div className="select-wrap mt-2.5">
-              <select id="city-selector" value={city} onChange={(event) => setCity(event.target.value)}>
-                <option value="">{tr("Choose your city", "اپنا شہر منتخب کریں")}</option>
-                {cityOptions.map((name) => <option key={name} value={name}>{expansionCityLabel(name, language)}</option>)}
-                <option value="other">{tr("Other city", "کوئی اور شہر")}</option>
-              </select>
-              <ChevronDown size={18} aria-hidden="true" />
-            </div>
-            {city && (
-              <div className="mt-2">
-                {city === "other" && <label className="clinical-label mb-2">{tr("City name", "شہر کا نام")}
-                  <input className="clinical-input" maxLength={80} dir="auto" value={otherCity} onChange={(event) => setOtherCity(event.target.value)} />
-                </label>}
-                {requestedCities.includes(requestedCityKey) ? <p role="status" className="text-sm font-semibold text-emerald-800">{t.requested}</p> : (
-                  <button type="button" className="button button-outlined w-full" disabled={!requestedCity || request?.state === "requesting"} onClick={() => void requestCity()}>
-                    {request?.state === "requesting" ? t.requesting : tr("Submit City Vote", "شہر کے لیے ووٹ دیں")}
-                  </button>
-                )}
-                {request?.city === requestedCityKey && request.state === "requestError" && <p role="status" className="mt-2 text-sm text-rose-800">{t.requestError}</p>}
-              </div>
-            )}
-          </div>
+          </section>
         </section>
 
-        <ul className="trust-bar grid gap-px overflow-hidden rounded-2xl border border-emerald-100 bg-emerald-100 sm:grid-cols-3" aria-label={tr("DawaiRadar service features", "دوائی ریڈار کی سہولیات")}>
-          {trustPillars.map(([Icon, label]) => <li key={label} className="flex min-h-12 items-center gap-2 bg-emerald-50 px-4 py-2 font-semibold text-emerald-950 sm:justify-center">
-            <Icon className="shrink-0 text-emerald-700" size={20} aria-hidden="true" />{label}
-          </li>)}
-        </ul>
-
-        <section className="patient-card mt-5 p-4 sm:p-6" aria-labelledby="search-label">
+        <section className="patient-card p-4 sm:p-6" aria-labelledby="search-label">
           <label id="search-label" htmlFor="medicine-search" className="block font-bold">{t.search}</label>
-          <div className="search-field mt-2">
+          <div className="search-field medicine-search-field mt-2">
             <Search size={22} aria-hidden="true" />
-            <input id="medicine-search" type="search" dir="auto" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} placeholder={t.placeholder} />
+            <textarea id="medicine-search" ref={search} role="searchbox" dir="auto" rows={1} value={query} maxLength={200} aria-describedby="medicine-search-tip"
+              onChange={(event) => setQuery(event.target.value)} placeholder={t.placeholder} />
+            {query && <button type="button" className="search-clear" aria-label={tr("Clear search", "تلاش صاف کریں")} onClick={clearSearch}>
+              <X size={20} aria-hidden="true" />
+            </button>}
           </div>
+          <p id="medicine-search-tip" className="mt-1.5 text-sm text-slate-600">{tr(
+            "Tip: Search multiple medicines at once separated by commas — e.g., Panadol, Augmentin, Risek",
+            "مشورہ: ایک سے زیادہ ادویات کو کامے سے الگ کر کے تلاش کریں، مثلاً پیناڈول، اگمنٹن، رائزک",
+          )}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label={tr("Popular searches", "عام تلاشیں")}>
             <span className="text-sm font-semibold text-slate-600">{tr("Popular searches", "عام تلاشیں")}</span>
             {popularSearches.map(([english, urdu]) => <button key={english} type="button" className="button button-outlined popular-search text-sm"
               aria-pressed={trimmedQuery.toLowerCase() === english.toLowerCase() || trimmedQuery === urdu}
               onClick={() => { setQuery(tr(english, urdu)); setCategory("all"); }}>{tr(english, urdu)}</button>)}
           </div>
-          <div className="mt-5 grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <label className="clinical-label">{tr("Area / Neighborhood", "علاقہ یا محلہ")}
-              <input type="search" list="known-neighborhoods" className="clinical-input" maxLength={100} dir="auto" value={area}
-                placeholder={tr("Type area, e.g. Hayatabad, Dabgari, Saddar…", "علاقہ لکھیں، مثلاً حیات آباد، ڈبگری، صدر…")}
-                onChange={(event) => setArea(event.target.value)} />
-              <datalist id="known-neighborhoods">{areas.map((name) => <option key={name} value={areaLabel(name, language)} />)}</datalist>
-            </label>
-            <button type="button" className="button button-primary" onClick={toggleLocation} disabled={gpsStatus === "locating"} aria-pressed={!!coordinates}>
-              <LocateFixed size={20} aria-hidden="true" />{t[gpsStatus === "locating" ? gpsStatus : coordinates ? "gpsOff" : "gps"]}
-            </button>
-          </div>
-          {(gpsStatus && gpsStatus !== "locating" || coordinates) && <p role="status" className="mt-2 text-sm text-slate-700">{gpsStatus ? t[gpsStatus] : tr("In-stock results first, nearest within each group.", "دستیاب ادویات پہلے، ہر گروپ میں قریبی اسٹور پہلے۔")}</p>}
           <h2 className="mt-5 mb-2.5 font-bold">{t.category}</h2>
           <div className="category-grid">
             {categories.map(({ id, icon: Icon }) => (
@@ -295,29 +288,48 @@ export default function Home() {
           </div>
         </section>
 
+        {terms.length > 1 && (source === "live" || source === "stale" || demo) && <section className="mt-7" aria-labelledby="single-store-heading">
+          <h2 id="single-store-heading" className="text-2xl font-bold tracking-tight">{tr("Best Single-Store Matches", "ایک ہی اسٹور پر بہترین نتائج")}</h2>
+          <p className="mt-1 text-sm text-slate-600">{t.rankingHelp}</p>
+          <PharmacyMatches key={filterKey} matches={matches} distances={distances} language={language} demo={demo} />
+        </section>}
+
         <section className="mt-8 sm:mt-10" aria-labelledby="results-heading">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <h2 id="results-heading" className="text-2xl font-bold tracking-tight sm:text-3xl">{t.results}</h2>
-            <span className="text-sm font-semibold text-slate-600" aria-live="polite">{t.matches(visible.length)}</span>
+            <span className="text-sm font-semibold text-slate-600" aria-live="polite">{t.stockCounter(confirmed, visibleCatalog.length)}</span>
           </div>
           <div className="mt-4 mb-4 flex flex-wrap items-center gap-2">
             <button type="button" className="button button-outlined stock-toggle" aria-pressed={inStockOnly} onClick={() => setInStockOnly((current) => !current)}>{inStockOnly && <Check size={18} aria-hidden="true" />}{t.inStockOnly}</button>
             <button type="button" className="button button-outlined" aria-pressed={openOnly} onClick={() => setOpenOnly(!openOnly)}><Clock3 size={18} aria-hidden="true" />{t.openOnly}</button>
           </div>
-          <p className="mb-4 text-sm text-slate-600"><span className="font-semibold text-slate-800">{t.checklist}</span> · {t.checklistHelp}</p>
+          {alternatives.length > 0 && <section className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50 p-3" aria-labelledby="formula-alternatives">
+            <h3 id="formula-alternatives" className="pill pill-stock">{tr("Same Formula Alternatives", "اسی فارمولے کی دوسری ادویات")}</h3>
+            <p className="mt-1.5 text-sm text-slate-700">{tr("Confirm brand switch with your pharmacist or doctor.", "برانڈ تبدیل کرنے سے پہلے فارماسسٹ یا ڈاکٹر سے تصدیق کریں۔")}</p>
+            <div className="mt-2 flex flex-wrap gap-2">{alternatives.slice(0, 5).map((medicine) => <button key={medicine.id} type="button"
+              className="button button-outlined popular-search text-sm" onClick={() => setQuery(language === "ur" && medicine.nameUr ? medicine.nameUr : medicine.brand)}>
+              <bdi>{language === "ur" && medicine.nameUr ? medicine.nameUr : medicine.brand}</bdi>
+            </button>)}</div>
+          </section>}
           {demo && <p className="mb-4 text-sm text-slate-600">{t.demoNotice}</p>}
           {visible.length === 0 ? (
             <div className="patient-card px-6 py-10 text-center">
               <Search className="mx-auto mb-3 text-slate-500" size={25} aria-hidden="true" />
               <p className="text-lg font-bold">{source === "loading" || source === "offline" ? t[source] : listings.length === 0 ? t.emptyInventory : t.noMatches}</p>
               {listings.length > 0 && <p className="mt-1 text-slate-600">{t.tryAgain}</p>}
-              {trimmedQuery.length >= 2 && (source === "live" || source === "stale") && <>
-                {requestedMedicines.includes(demandKey) ? <p role="status" className="mt-3 font-semibold text-emerald-800">{tr("Medicine request received.", "دوا کی درخواست موصول ہو گئی۔")}</p>
-                  : <button type="button" className="button button-primary mt-3" disabled={requestingMedicine !== null} onClick={() => void requestMedicine()}>
-                    {requestingMedicine === demandKey ? tr("Sending request…", "درخواست بھیجی جا رہی ہے…") : tr("Request This Medicine", "اس دوا کی درخواست کریں")}
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                {trimmedQuery.length >= 2 && (source === "live" || source === "stale") && !requestedMedicines.includes(demandKey)
+                  && <button type="button" className="button button-primary" disabled={requestingMedicine !== null} onClick={() => void requestMedicine()}>
+                    {requestingMedicine === demandKey ? t.requesting : terms.length > 1
+                      ? tr("Request These Medicines", "ان ادویات کی درخواست کریں") : tr("Request This Medicine", "اس دوا کی درخواست کریں")}
                   </button>}
-                {medicineRequestError === demandKey && <p role="status" className="mt-2 text-rose-800">{tr("Could not request the medicine. Try again.", "درخواست نہیں بھیجی جا سکی۔ دوبارہ کوشش کریں۔")}</p>}
-              </>}
+                {query && <button type="button" className="button button-outlined" onClick={clearSearch}>{tr("Clear Search", "تلاش صاف کریں")}</button>}
+                {(area || category !== "all" || inStockOnly || openOnly) && <button type="button" className="button button-outlined" onClick={resetFilters}>
+                  {tr("Reset Filters", "فلٹر ختم کریں")}
+                </button>}
+              </div>
+              {requestedMedicines.includes(demandKey) && <p role="status" className="mt-3 font-semibold text-emerald-800">{tr("Medicine request received.", "دوا کی درخواست موصول ہو گئی۔")}</p>}
+              {medicineRequestError === demandKey && <p role="status" className="mt-2 text-rose-800">{tr("Could not request the medicine. Try again.", "درخواست نہیں بھیجی جا سکی۔ دوبارہ کوشش کریں۔")}</p>}
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
@@ -325,7 +337,7 @@ export default function Home() {
                 const { medicine, pharmacy } = item;
                 const open = isOpenAt(pharmacy, nowMinutes);
                 const distance = distances.get(pharmacy.id);
-                const quantity = quantities.get(medicine.id);
+                const isSelected = selected.has(medicine.id);
                 return (
                   <article key={item.id} className="patient-card flex min-w-0 flex-col p-4 sm:p-5">
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -363,10 +375,11 @@ export default function Home() {
                     <div className="mt-auto border-t border-slate-200 pt-3">
                       <ListingPrice item={item} language={language} demo={demo} />
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <button type="button" className="button button-add grow" onClick={() => changeQuantity(medicine, 1)}>
-                          <Plus size={19} aria-hidden="true" />{t.add}{quantity ? <span className="quantity-chip" aria-label={`${quantity} ${t.added}`}><bdi>{quantity}x</bdi></span> : null}
+                        <button type="button" className={`button grow ${isSelected ? "button-selected" : "button-add"}`}
+                          aria-pressed={isSelected} onClick={() => toggleMedicine(medicine)}>
+                          {isSelected ? <Check size={19} aria-hidden="true" /> : <Plus size={19} aria-hidden="true" />}{isSelected ? t.removeSelection : t.add}
                         </button>
-                        {pharmacy.coordinates && <a className="button button-outlined grow" href={directionsUrl(pharmacy.coordinates)} target="_blank" rel="noreferrer"><Navigation size={17} aria-hidden="true" />{t.directions}</a>}
+                        <PharmacyActions pharmacy={pharmacy} medicines={[medicineDescription(medicine)]} language={language} demo={demo} />
                         <a className="button button-outlined grow" href={shareListingUrl(item, language, demo)} target="_blank" rel="noreferrer">
                           <MessageCircle size={17} aria-hidden="true" />{tr("Share on WhatsApp", "واٹس ایپ پر شیئر کریں")}
                         </a>
@@ -387,7 +400,13 @@ export default function Home() {
         {pickups.filter(({ pharmacyId }, index) => pickups.findIndex((pickup) => pickup.pharmacyId === pharmacyId) === index).map((pickup) =>
           <button key={pickup.receipt} type="button" className="button button-outlined" onClick={() => setFeedback(pickup)}>{tr("Rate Stock Accuracy", "اسٹاک کی درستگی پر رائے دیں")} · <bdi>{pickup.pharmacyName}</bdi></button>)}
       </ClinicalFooter>
-      <PrescriptionChecklist checklist={checklist} listings={listings} distances={distances} coordinates={coordinates} changeQuantity={changeQuantity} language={language} demo={demo}
+      <div className="medicine-toast" aria-live="polite" aria-atomic="true">
+        {toast && <span className="inline-flex items-start gap-2 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-start text-sm font-semibold text-emerald-950 shadow-lg">
+          <Check className="mt-0.5 shrink-0 text-emerald-700" size={16} aria-hidden="true" />
+          {t.addedToList(language === "ur" && toast.medicine.nameUr ? toast.medicine.nameUr : toast.medicine.brand)}
+        </span>}
+      </div>
+      <MyMedicineList medicines={medicines} listings={listings} distances={distances} remove={removeMedicine} language={language} demo={demo}
         pickups={pickups} review={(pickup) => setFeedback(pickup)} />
       {feedback && <PatientFeedback target={feedback} close={() => setFeedback(null)} />}
     </main>

@@ -1,11 +1,12 @@
 "use client";
 
-import { Clock3, MapPin, MessageCircle, Navigation, Search, ShieldCheck, Star, Store } from "lucide-react";
+import { Clock3, MapPin, Search, ShieldCheck, Star, Store } from "lucide-react";
 import { useState } from "react";
 import { useClinicalLanguage } from "../../clinical";
-import { categoryFor, isOpenAt, pharmacyDirectionsUrl, type Storefront } from "../../inventory";
+import { categoryFor, isOpenAt, type Storefront } from "../../inventory";
 import { ListingAvailability, ListingPrice } from "../../listing-details";
 import { MedicinePhoto } from "../../medicine-photo";
+import { PharmacyActions } from "../../pharmacy-actions";
 import { areaLabel, cities, copy, type City } from "../../patient-copy";
 import { pakistanMinutes, StockTrust, useStockClock } from "../../trust";
 
@@ -32,11 +33,6 @@ export function StorefrontView({ storefront }: { storefront: Storefront }) {
   const open = isOpenAt(pharmacy, pakistanMinutes(now));
   const city = pharmacy.city ?? "Peshawar";
   const localCity = language === "ur" ? cities[city as City] ?? city : city;
-  const directions = pharmacyDirectionsUrl(pharmacy);
-  const contactText = tr(
-    `Assalam-o-Alaikum, I found ${pharmacy.name} on DawaiRadar. Could you confirm my medicine's availability and pickup hours?`,
-    `السلام علیکم، مجھے دوائی ریڈار پر ${pharmacy.name} ملا۔ کیا آپ دوا کی دستیابی اور اسے لینے کا وقت بتا سکتے ہیں؟`,
-  );
   const needle = query.toLowerCase().trim().replace(/\s+/g, " ");
   const visible = listings.filter(({ medicine }) =>
     !needle || `${medicine.brand} ${medicine.nameUr ?? ""} ${medicine.formula} ${medicine.pack}`.toLowerCase().includes(needle));
@@ -46,7 +42,7 @@ export function StorefrontView({ storefront }: { storefront: Storefront }) {
     <section className="patient-card p-5 sm:p-7" aria-labelledby="pharmacy-heading">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="checklist-icon"><Store size={22} aria-hidden="true" /></span>
+          <span className="clinical-icon"><Store size={22} aria-hidden="true" /></span>
           <div className="min-w-0">
             <h1 id="pharmacy-heading" className="text-3xl font-bold tracking-tight sm:text-4xl"><bdi>{pharmacy.name}</bdi></h1>
             <p className="mt-1 font-semibold text-slate-600"><bdi>{areaLabel(pharmacy.neighborhood, language)}</bdi> · <bdi>{localCity}</bdi></p>
@@ -83,14 +79,8 @@ export function StorefrontView({ storefront }: { storefront: Storefront }) {
         {!demo && <StockTrust synced={pharmacy.lastSyncedAt ?? null} now={now} language={language} />}
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        {directions && <a className="button button-outlined" href={directions} target="_blank" rel="noreferrer">
-          <Navigation size={18} aria-hidden="true" />{tr("Google Maps Directions", "گوگل میپس پر راستہ")}
-        </a>}
-        {pharmacy.whatsapp && !demo
-          ? <a className="button button-primary" href={`https://wa.me/${pharmacy.whatsapp}?text=${encodeURIComponent(contactText)}`} target="_blank" rel="noreferrer">
-            <MessageCircle size={19} aria-hidden="true" />{tr("Contact on WhatsApp", "واٹس ایپ پر رابطہ کریں")}
-          </a>
-          : <p className="text-sm text-slate-600">{tr("WhatsApp contact is unavailable.", "واٹس ایپ رابطہ دستیاب نہیں۔")}</p>}
+        <PharmacyActions pharmacy={pharmacy} language={language} demo={demo} primary storefront />
+        {(!pharmacy.whatsapp || demo) && <p className="text-sm text-slate-600">{tr("WhatsApp contact is unavailable.", "واٹس ایپ رابطہ دستیاب نہیں۔")}</p>}
       </div>
     </section>
 

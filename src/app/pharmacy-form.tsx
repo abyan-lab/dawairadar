@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { cities, type City } from "./patient-copy";
 import { useClinicalLanguage } from "./clinical";
 import type { AdminPharmacy, StoreFields } from "./release";
@@ -16,6 +16,7 @@ export function PharmacyForm({ pharmacy, onSubmit, label, founder }: Props) {
   const { language, tr } = useClinicalLanguage();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const phoneHelp = useId();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -31,7 +32,11 @@ export function PharmacyForm({ pharmacy, onSubmit, label, founder }: Props) {
         {(Object.keys(cities) as City[]).map((city) => <option key={city} value={city}>{language === "ur" ? cities[city] : city}</option>)}
       </select></label>
       <label className="clinical-label">{tr("Neighborhood", "علاقہ")}<input className="clinical-input" name="neighborhood" defaultValue={pharmacy?.neighborhood} maxLength={100} required /></label>
-      <label className="clinical-label">{tr("WhatsApp number", "واٹس ایپ نمبر")}<input className="clinical-input" name="whatsapp" type="tel" dir="ltr" placeholder="+92 300 1234567" maxLength={30} defaultValue={pharmacy?.whatsapp_number ?? ""} required /></label>
+      <div>
+        <label className="clinical-label">{tr("WhatsApp number", "واٹس ایپ نمبر")}<input className="clinical-input" name="whatsapp" type="tel" dir="ltr"
+          placeholder="+92 300 1234567" maxLength={30} defaultValue={pharmacy?.whatsapp_number ?? ""} aria-describedby={phoneHelp} required /></label>
+        <p id={phoneHelp} className="mt-1 text-sm text-slate-600">{tr("Patients can call or message this number to confirm stock before travelling.", "مریض روانگی سے پہلے اسٹاک کی تصدیق کے لیے اس نمبر پر فون یا پیغام کر سکتے ہیں۔")}</p>
+      </div>
       <label className="clinical-label sm:col-span-2">{tr("Street address", "مکمل پتہ")}<input className="clinical-input" name="address" defaultValue={pharmacy?.address} maxLength={200} required /></label>
       <label className="clinical-label">{tr("Opening time", "کھلنے کا وقت")}<input className="clinical-input" name="openTime" type="time" defaultValue={pharmacy?.open_time?.slice(0, 5)} /></label>
       <label className="clinical-label">{tr("Closing time", "بند ہونے کا وقت")}<input className="clinical-input" name="closeTime" type="time" defaultValue={pharmacy?.close_time?.slice(0, 5)} /></label>

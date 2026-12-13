@@ -14,7 +14,7 @@ export function AnalyticsPanel({ pin }: { pin: string }) {
     [tr("Active pharmacies", "فعال میڈیکل اسٹورز"), data?.pharmacies, Store],
     [tr("Synced in the last 7 days", "گزشتہ ۷ دن میں اسٹاک کی تصدیق"), data?.synced, CalendarCheck],
     [tr("Total searches", "کل تلاشیں"), data?.searches, Search],
-    [tr("WhatsApp pickup clicks", "واٹس ایپ پک اَپ کلکس"), data?.pickups, MessageCircle],
+    [tr("WhatsApp stock inquiry clicks", "اسٹاک پوچھنے کے واٹس ایپ کلکس"), data?.pickups, MessageCircle],
   ] as const;
 
   return <section aria-labelledby="kpi-title">

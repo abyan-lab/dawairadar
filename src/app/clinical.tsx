@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft, House, Mail, MessageCircle, Store, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, House, Mail, MapPin, MessageCircle, Store, X } from "lucide-react";
 import { DawaiRadarLogo } from "./dawairadar-logo";
-import type { Language } from "./patient-copy";
+import { copy, type Language } from "./patient-copy";
+import { cityKey, expansionCities, expansionCityLabel, requestCityName } from "./city-requests";
 import { drapIndex, founderEmail, launchStatus, serviceName, supportWhatsApp } from "./service-details";
 
 const languageEvent = "dawairadar-language";
@@ -102,7 +103,7 @@ export function ClinicalFooter({ children }: { children?: ReactNode }) {
         <p className="mt-1">{launchStatus[language]}</p>
       </div>
       <div className="pt-2"><ServiceContact /></div>
-      {children && <div className="flex flex-wrap gap-2 sm:col-span-2">{children}</div>}
+      <div className="flex flex-wrap gap-2 sm:col-span-2"><CityRequestTrigger />{children}</div>
       <div className="border-t border-slate-200 pt-4 sm:col-span-2">
         <p>{tr("DRAP ceilings are reference prices for the exact pack when available. Pharmacy-reported stock and prices can change after verification. Confirm both with the pharmacy before travelling or paying.", "دستیاب ہونے پر سرکاری حد مخصوص پیک کی حوالہ قیمت ہے۔ اسٹور کی بتائی ہوئی دستیابی اور قیمت تصدیق کے بعد بدل سکتی ہے۔ روانگی یا ادائیگی سے پہلے اسٹور سے دونوں کی تصدیق کریں۔")}</p>
         <div className="flex flex-wrap gap-x-5">
@@ -112,6 +113,58 @@ export function ClinicalFooter({ children }: { children?: ReactNode }) {
       </div>
     </div>
   </footer>;
+}
+
+function CityRequestTrigger() {
+  const { language, tr } = useClinicalLanguage();
+  const t = copy[language];
+  const [open, setOpen] = useState(false);
+  const [city, setCity] = useState("");
+  const [otherCity, setOtherCity] = useState("");
+  const [sent, setSent] = useState<string[]>([]);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState("");
+  const destination = requestCityName(city === "other" ? otherCity : city);
+  const key = destination ? cityKey(destination) : "";
+
+  async function submit() {
+    if (!destination || pending || sent.includes(key)) return;
+    setPending(true);
+    setFailed("");
+    try {
+      await jsonRequest("/api/patient", "POST", { action: "city_request", city: destination });
+      setSent((current) => [...current, key]);
+    } catch {
+      setFailed(key);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <>
+    <button type="button" className="button button-outlined" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <MapPin size={17} aria-hidden="true" />{tr("Outside Peshawar? Request your city", "پشاور سے باہر ہیں؟ اپنے شہر کی درخواست دیں")}
+    </button>
+    {open && <Modal title={tr("Request your city", "اپنے شہر کی درخواست دیں")} close={() => setOpen(false)}>
+      <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+        <label className="clinical-label" htmlFor="city-selector">{tr("Choose your city", "اپنا شہر منتخب کریں")}</label>
+        <div className="select-wrap">
+          <select id="city-selector" value={city} onChange={(event) => setCity(event.target.value)}>
+            <option value="">{tr("Select a city", "شہر منتخب کریں")}</option>
+            {Object.keys(expansionCities).map((name) => <option key={name} value={name}>{expansionCityLabel(name, language)}</option>)}
+            <option value="other">{tr("Other city", "کوئی اور شہر")}</option>
+          </select>
+          <ChevronDown size={18} aria-hidden="true" />
+        </div>
+        {city === "other" && <label className="clinical-label">{tr("City name", "شہر کا نام")}
+          <input className="clinical-input" maxLength={80} dir="auto" value={otherCity} onChange={(event) => setOtherCity(event.target.value)} />
+        </label>}
+        {sent.includes(key) ? <p role="status" className="font-semibold text-emerald-800">{t.requested}</p>
+          : <button className="button button-primary" disabled={!destination || pending}>{pending ? t.requesting : tr("Submit City Vote", "شہر کے لیے ووٹ دیں")}</button>}
+        {failed && failed === key && <p role="status" className="text-sm text-rose-800">{t.requestError}</p>}
+      </form>
+    </Modal>}
+  </>;
 }
 
 export function ClinicalShell({ children }: { children?: ReactNode }) {

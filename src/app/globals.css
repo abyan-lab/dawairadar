@@ -80,7 +80,7 @@ body {
   color: #047857;
 }
 
-.checklist-icon {
+.clinical-icon {
   display: grid;
   width: 2.5rem;
   height: 2.5rem;
@@ -208,11 +208,31 @@ body {
   background: #d1fae5;
 }
 
-.quantity-chip {
-  border-radius: 999px;
+.button-selected {
+  border-color: #6ee7b7;
   background: #d1fae5;
-  padding-inline: .45rem;
-  font-size: .875rem;
+  color: #065f46;
+}
+
+.button-selected:hover {
+  background: #a7f3d0;
+}
+
+.value-pill {
+  border: 1px solid #bbdfd0;
+  background: #f0f9f5;
+  color: #065f46;
+}
+
+.medicine-toast {
+  position: fixed;
+  z-index: 20;
+  inset-inline: 1rem;
+  bottom: calc(7rem + env(safe-area-inset-bottom));
+  max-width: 25rem;
+  width: fit-content;
+  margin-inline: auto;
+  pointer-events: none;
 }
 
 .search-field, .select-wrap {
@@ -236,7 +256,7 @@ body {
   inset-inline-end: .8rem;
 }
 
-.search-field input, .select-wrap select {
+.search-field input, .search-field textarea, .select-wrap select {
   width: 100%;
   min-height: 3rem;
   border: 1px solid #cbd5e1;
@@ -245,14 +265,43 @@ body {
   color: var(--foreground);
 }
 
-.search-field input {
+.search-field input, .search-field textarea {
   min-height: 3.5rem;
   padding-inline: 2.85rem;
   font-size: 1.0625rem;
 }
 
-.search-field input::placeholder {
+.search-field input::placeholder, .search-field textarea::placeholder {
   color: #64748b;
+}
+
+.medicine-search-field {
+  display: flex;
+}
+
+.medicine-search-field textarea {
+  display: block;
+  resize: vertical;
+  padding-block: .9rem;
+  line-height: 1.5;
+}
+
+.search-clear {
+  position: absolute;
+  inset-inline-end: .25rem;
+  top: .25rem;
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border-radius: .65rem;
+  color: #334155;
+  cursor: pointer;
+}
+
+.search-clear:hover {
+  background: #ecfdf5;
+  color: #065f46;
 }
 
 .select-wrap select {
@@ -320,7 +369,7 @@ body {
 .pill-out { background: #ffe4e6; color: #9f1239; }
 .pill-neutral { background: #f1f5f9; color: #334155; }
 
-.checklist-bar {
+.medicine-list-bar {
   position: sticky;
   z-index: 10;
   bottom: 0;
@@ -329,24 +378,20 @@ body {
   background: white;
   padding-bottom: env(safe-area-inset-bottom);
   box-shadow: 0 -5px 24px rgb(15 23 42 / 7%);
-  animation: checklist-in 200ms ease-out;
+  animation: medicine-list-in 200ms ease-out;
 }
 
-.checklist-bar .button {
+.medicine-list-bar .button {
   font-size: 1rem;
 }
 
-@keyframes checklist-in {
+@keyframes medicine-list-in {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .checklist-bar { animation: none; }
-}
-
-@media (max-width: 24rem) {
-  .checklist-bar .checklist-icon { display: none; }
+  .medicine-list-bar { animation: none; }
 }
 
 .patient-page {
@@ -355,7 +400,7 @@ body {
   flex-direction: column;
 }
 
-.checklist-drawer {
+.medicine-list-drawer {
   position: fixed;
   inset: auto 0 0;
   width: min(100%, 44rem);
@@ -371,11 +416,11 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-.checklist-drawer::backdrop {
+.medicine-list-drawer::backdrop {
   background: rgb(15 23 42 / 45%);
 }
 
-.checklist-heading {
+.medicine-list-heading {
   position: sticky;
   z-index: 1;
   top: 0;

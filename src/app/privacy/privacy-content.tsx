@@ -13,13 +13,13 @@ export function PrivacyContent() {
     ],
     [
       tr("Searches, requests, and feedback", "تلاش، درخواستیں اور آراء"),
-      tr("DawaiRadar records search counts and WhatsApp pickup clicks. If you request a medicine or city, it records the submitted medicine and area or selected city. When you send feedback, it stores your rating and the submitted comments or stock tags.",
-        "دوائی ریڈار تلاشوں اور واٹس ایپ پک اَپ کلکس کی تعداد درج کرتا ہے۔ درخواست بھیجنے پر دوا اور علاقہ یا منتخب شہر محفوظ ہوتے ہیں۔ رائے بھیجنے پر درجہ بندی، تبصرہ یا اسٹاک کے منتخب ٹیگ محفوظ ہوتے ہیں۔"),
+      tr("DawaiRadar records search counts and clicks on WhatsApp inquiries from My Medicine List. If you request a medicine or city, it records the submitted medicine and area or selected city. When you send feedback, it stores your rating and the submitted comments or stock tags.",
+        "دوائی ریڈار تلاشوں اور میری ادویات کی فہرست سے واٹس ایپ رابطے کے کلکس کی تعداد درج کرتا ہے۔ درخواست بھیجنے پر دوا اور علاقہ یا منتخب شہر محفوظ ہوتے ہیں۔ رائے بھیجنے پر درجہ بندی، تبصرہ یا اسٹاک کے منتخب ٹیگ محفوظ ہوتے ہیں۔"),
     ],
     [
-      tr("Location and pickup", "مقام اور پک اَپ"),
-      tr("With your permission, your browser uses your location to sort pharmacy results. You can also search by neighborhood. DawaiRadar keeps your location and Prescription Checklist in the current page. Opening an Express Pickup draft shares the selected medicines and, when enabled, your map pin with WhatsApp. You can review the draft before sending it. This browser stores a pickup review link that expires after seven days.",
-        "آپ کی اجازت سے براؤزر قریبی اسٹورز دکھانے کے لیے آپ کا مقام استعمال کرتا ہے۔ آپ محلے کے نام سے بھی تلاش کر سکتے ہیں۔ آپ کا مقام اور نسخے کی فہرست اسی صفحے پر رہتے ہیں۔ واٹس ایپ کا مسودہ کھولنے پر منتخب ادویات اور، اگر فعال ہو، مقام کا پن واٹس ایپ کو ملتا ہے۔ بھیجنے سے پہلے مسودہ دیکھ سکتے ہیں۔ براؤزر پک اَپ پر رائے دینے کا لنک محفوظ کرتا ہے جو سات دن بعد ختم ہو جاتا ہے۔"),
+      tr("Location and pharmacy contact", "مقام اور اسٹور سے رابطہ"),
+      tr("With your permission, your browser uses your location to sort pharmacy results. You can also search by neighborhood. Your location and My Medicine List stay on the current page. A WhatsApp stock inquiry includes the medicine names you choose to ask about. You can review the draft before sending it. Your browser stores a stock review link for seven days after a WhatsApp inquiry from My Medicine List.",
+        "آپ کی اجازت سے براؤزر قریبی اسٹورز دکھانے کے لیے آپ کا مقام استعمال کرتا ہے۔ آپ محلے کے نام سے بھی تلاش کر سکتے ہیں۔ آپ کا مقام اور آپ کی ادویات کی فہرست اسی صفحے پر رہتے ہیں۔ واٹس ایپ کے مسودے میں صرف وہ ادویات شامل ہوتی ہیں جن کی دستیابی آپ پوچھنا چاہتے ہیں۔ بھیجنے سے پہلے مسودہ دیکھ سکتے ہیں۔ فہرست سے واٹس ایپ پر رابطے کے بعد براؤزر اسٹاک کی رائے کا لنک سات دن تک محفوظ رکھتا ہے۔"),
     ],
     [
       tr("Pharmacy inquiries", "اسٹور سے رابطہ"),
