@@ -104,6 +104,13 @@ export type Storefront = { pharmacy: Pharmacy; listings: Listing[]; demo?: boole
 type StorefrontRow = InventoryRow & { medicines: CatalogMedicine | CatalogMedicine[] | null };
 const pharmacyIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
+export function readActivePharmacies(client: NonNullable<typeof supabase>, signal?: AbortSignal) {
+  return allRows((from, to) => {
+    const query = client.from("pharmacies").select("id, name").eq("status", "active").order("id").range(from, to);
+    return signal ? query.abortSignal(signal) : query;
+  });
+}
+
 export async function readStorefront(slug: string): Promise<Storefront | null> {
   if (!slug || slug.length > 160) return null;
   const routeId = slug.split("--").at(-1) ?? slug;
@@ -117,8 +124,7 @@ export async function readStorefront(slug: string): Promise<Storefront | null> {
   if (!pharmacyIdPattern.test(id)) {
     const name = pharmacySlug(slug);
     if (!name) return null;
-    const stores = await allRows((from, to) => client.from("pharmacies").select("id, name")
-      .eq("status", "active").order("id").range(from, to));
+    const stores = await readActivePharmacies(client);
     const matches = stores.filter((store) => pharmacySlug(store.name) === name);
     if (matches.length !== 1) return null;
     id = matches[0].id;

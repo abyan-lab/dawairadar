@@ -29,8 +29,15 @@ function brandMatches(medicine: Medicine, term: string) {
   return brand.includes(term) || aliases(brand).includes(term);
 }
 
-export function medicineScore(medicine: Medicine, term: string) {
+export function medicineScore(medicine: Medicine, term: string): number {
   if (searchKey(medicine.brand) === term || (medicine.nameUr && searchKey(medicine.nameUr) === term)) return 3;
+  const dose = /^(.*?)\s+(\d+(?:\.\d+)?)\s*(mg|mcg|ml|iu|g)$/.exec(term);
+  if (dose) {
+    const label = searchKey(`${medicine.brand} ${medicine.formula} ${medicine.pack}`);
+    const strengths = Array.from(label.matchAll(/\b(\d+(?:\.\d+)?)\s*(mg|mcg|ml|iu|g)\b/g));
+    return strengths.some((strength) => strength[1] === dose[2] && strength[2] === dose[3])
+      ? medicineScore(medicine, dose[1].trim()) : 0;
+  }
   if (brandMatches(medicine, term)) return 2;
   const info = searchKey(`${medicine.formula} ${medicine.pack}`);
   return info.includes(term) || aliases(info).includes(term) ? 1 : 0;

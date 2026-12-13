@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { serviceName } from "./service-details";
+import { origin, publicMetadata, siteDescription, siteTitle } from "./seo";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,8 +14,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: `DawaiRadar — ${serviceName.en}`,
-  description: "Live in Peshawar and expanding across Pakistan. Find medicines, compare pharmacy prices with available DRAP ceilings, and arrange pickup.",
+  ...publicMetadata("/", siteTitle, siteDescription),
+  metadataBase: new URL(origin),
+  keywords: ["Peshawar pharmacy stock", "medicine availability Pakistan", "DRAP medicine prices", "DawaiRadar"],
+  verification: { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim() || undefined },
   manifest: "/manifest.json",
 };
 

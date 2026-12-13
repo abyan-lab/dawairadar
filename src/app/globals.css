@@ -224,6 +224,162 @@ body {
   color: #065f46;
 }
 
+.location-field { position: relative; }
+.location-field input { padding-inline-end: 5.5rem; }
+.location-field-actions {
+  position: absolute;
+  inset-inline-end: .2rem;
+  inset-block: .1rem;
+  display: flex;
+  align-items: center;
+}
+
+.field-icon-button {
+  display: inline-flex;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  border-radius: .65rem;
+  color: #475569;
+  cursor: pointer;
+}
+
+.field-icon-button:hover, .location-option:hover, .location-option[aria-selected="true"] {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.location-popover {
+  position: absolute;
+  z-index: 30;
+  inset-inline: 0;
+  top: calc(100% + .3rem);
+  max-height: min(17rem, 45vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #cbd5e1;
+  border-radius: .75rem;
+  background: white;
+  box-shadow: 0 12px 24px rgb(15 23 42 / 15%);
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.location-option {
+  display: flex;
+  min-height: 2.85rem;
+  width: 100%;
+  align-items: center;
+  gap: .4rem;
+  padding: .5rem .65rem;
+  text-align: start;
+  cursor: pointer;
+}
+
+.location-option svg, .clinical-notice svg { flex-shrink: 0; }
+.location-option small { margin-inline-start: auto; color: #64748b; }
+
+.clinical-notice {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  border: 1px solid #deebe8;
+  border-radius: .65rem;
+  background: #f2f8f6;
+  padding: .55rem .7rem;
+  color: #334155;
+  font-size: .875rem;
+}
+
+.result-actions { display: flex; gap: .35rem; }
+.result-actions > .button {
+  min-width: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: .15rem;
+  padding: .3rem .2rem;
+  font-size: .76rem;
+  line-height: 1.2;
+}
+
+.pill.result-review-tag { display: none; }
+
+.button.radar-mobile-trigger {
+  width: 100%;
+  margin-bottom: .85rem;
+  border-color: #bbdfd0;
+  background: #effbf6;
+  color: #065f46;
+  font-size: .9rem;
+}
+
+.button.radar-pulse-trigger { display: none; }
+
+.radar-assistant {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: 92dvh;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--clinical-border);
+  border-radius: 1.15rem 1.15rem 0 0;
+  background: white;
+  color: var(--foreground);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.radar-assistant::backdrop { background: rgb(15 23 42 / 45%); }
+
+.radar-assistant-inner {
+  display: flex;
+  max-height: calc(92dvh - env(safe-area-inset-bottom));
+  flex-direction: column;
+}
+
+.radar-assistant-history {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.button.emergency-call { background: #be123c; color: white; }
+
+@media (min-width: 48rem) {
+  .result-actions > .button { flex-direction: row; gap: .3rem; font-size: .86rem; }
+  .pill.result-review-tag { display: inline-flex; }
+}
+
+@media (min-width: 64rem) {
+  .button.radar-mobile-trigger { display: none; }
+  .button.radar-pulse-trigger {
+    position: fixed;
+    z-index: 14;
+    right: 1.3rem;
+    bottom: 1.3rem;
+    display: inline-flex;
+    border-color: #a7f3d0;
+    border-radius: 999px;
+    background: #065f46;
+    color: white;
+    box-shadow: 0 5px 15px rgb(6 95 70 / 25%);
+  }
+  .button.radar-pulse-raised { bottom: 5.65rem; }
+  .radar-assistant {
+    inset: 0 0 0 auto;
+    width: min(29rem, 100vw);
+    height: 100dvh;
+    max-height: none;
+    border-radius: 1rem 0 0 1rem;
+  }
+  .radar-assistant-inner { height: 100%; max-height: none; }
+}
+
 .medicine-toast {
   position: fixed;
   z-index: 20;

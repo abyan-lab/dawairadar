@@ -64,7 +64,7 @@ export const copy = {
     gpsError: "آپ کا مقام معلوم نہیں ہو سکا۔ دوبارہ کوشش کریں۔", away: "کلومیٹر دور",
     results: "پشاور میں ادویات کی دستیابی", matches: (count: number) => `${count} نتائج`,
     area: "علاقہ", allAreas: "تمام علاقے", inStockOnly: "صرف دستیاب", openOnly: "ابھی کھلے ہیں",
-    inStock: "دستیاب", outOfStock: "دستیاب نہیں", closed: "بند ہے", hoursUnknown: "اوقات دستیاب نہیں", pkt: "پاکستانی وقت",
+    inStock: "دستیاب", outOfStock: "اسٹاک ختم", closed: "بند ہے", hoursUnknown: "اوقات دستیاب نہیں", pkt: "پاکستانی وقت",
     price: "درج قیمت", priceMissing: "اسٹور نے ابھی قیمت درج نہیں کی", mrp: "سرکاری حد", within: "سرکاری قیمت کی تصدیق ✓",
     above: "قیمت سرکاری حد سے زیادہ ہے", ceilingMissing: "سرکاری حد درج نہیں", demoPrice: "نمونہ قیمت",
     add: "دوا شامل کریں", removeSelection: "منتخب شدہ (ہٹائیں)", noMatches: "کوئی دوا نہیں ملی",

@@ -8,8 +8,9 @@ import type { PharmacyMatch } from "./medicine-search";
 import { areaLabel, copy, type Language } from "./patient-copy";
 import type { PendingPickup } from "./patient-feedback";
 import { PharmacyActions } from "./pharmacy-actions";
+import type { LocationMatch } from "./peshawar-location";
 
-export function PharmacyMatches({ matches, distances, language, demo, onWhatsApp, pickups, review }: {
+export function PharmacyMatches({ matches, distances, language, demo, onWhatsApp, pickups, review, locationMatches }: {
   matches: PharmacyMatch[];
   distances: Map<string, number>;
   language: Language;
@@ -17,6 +18,7 @@ export function PharmacyMatches({ matches, distances, language, demo, onWhatsApp
   onWhatsApp?: (pharmacy: Pharmacy) => void;
   pickups?: PendingPickup[];
   review?: (pickup: PendingPickup) => void;
+  locationMatches?: Map<string, LocationMatch | null>;
 }) {
   const [limit, setLimit] = useState(4);
   const t = copy[language];
@@ -27,6 +29,7 @@ export function PharmacyMatches({ matches, distances, language, demo, onWhatsApp
     <ol className="mt-3 space-y-3">
       {matches.slice(0, limit).map(({ pharmacy, confirmed, rows }) => {
         const distance = distances.get(pharmacy.id);
+        const location = locationMatches?.get(pharmacy.id);
         const pending = pickups?.find((pickup) => pickup.pharmacyId === pharmacy.id);
         const requested = rows.map(({ target, listing }) => listing ? medicineDescription(listing.medicine) : target.label);
         return <li key={pharmacy.id} className="patient-card min-w-0 p-4">
@@ -36,6 +39,9 @@ export function PharmacyMatches({ matches, distances, language, demo, onWhatsApp
                 <bdi>{pharmacy.name}</bdi>
               </Link>
               <p className="text-sm text-slate-600"><bdi>{areaLabel(pharmacy.neighborhood, language)}</bdi>{distance !== undefined && <> · {distance.toFixed(1)} {t.away}</>}</p>
+              {location && <p className={`pill mt-1 ${location.tier === 1 ? "pill-stock" : "pill-neutral"}`}>{location.tier === 1
+                ? urdu ? "عین گلی یا مقام کا نتیجہ" : "Exact Street / Landmark Match"
+                : urdu ? `${areaLabel(location.area, "ur")} کے قریب` : `Nearby in ${location.area}`}</p>}
             </div>
             <span className={`pill ${confirmed === rows.length ? "pill-stock" : "pill-neutral"}`}>{t.coverage(confirmed, rows.length)}</span>
           </div>

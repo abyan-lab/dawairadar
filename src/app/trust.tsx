@@ -23,13 +23,17 @@ export function pakistanMinutes(now: number | null) {
   return hour * 60 + minute;
 }
 
-export function StockTrust({ synced, now, language }: { synced: string | null; now: number | null; language: Language }) {
+export function StockTrust({ synced, now, language, freshnessOnly = false }: {
+  synced: string | null; now: number | null; language: Language; freshnessOnly?: boolean;
+}) {
   if (now === null) return null;
   const timestamp = synced === null ? NaN : Date.parse(synced);
   const hours = Math.max(0, (now - timestamp) / 3_600_000);
   const urdu = language === "ur";
   if (!Number.isFinite(hours) || hours > 168) return <span className="pill pill-neutral">
-    <Clock3 size={15} aria-hidden="true" />{urdu ? "فون پر تصدیق کریں" : "Call to Confirm"}
+    <Clock3 size={15} aria-hidden="true" />{freshnessOnly
+      ? urdu ? "اسٹاک کی تازہ معلومات پوچھیں" : "Confirm latest stock"
+      : urdu ? "فون پر تصدیق کریں" : "Call to Confirm"}
   </span>;
   const minutes = Math.floor(hours * 60);
   const age = hours >= 24 ? (urdu ? `${Math.floor(hours / 24)} دن پہلے` : `${Math.floor(hours / 24)}d ago`)

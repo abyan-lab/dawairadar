@@ -7,6 +7,11 @@ export function PrivacyContent() {
   const { language, tr } = useClinicalLanguage();
   const sections = [
     [
+      tr("Radar Assistant and voice input", "ریڈار معاون اور آواز"),
+      tr("The Radar Assistant matches text on this device and stores chat history in this browser. Use Clear Chat to erase it. If you use the microphone or read-aloud feature, your browser may use its own speech service. DawaiRadar does not upload chat history or microphone recordings.",
+        "ریڈار معاون اسی ڈیوائس پر متن تلاش کرتا ہے اور گفتگو براؤزر میں رکھتا ہے۔ اسے مٹانے کے لیے گفتگو صاف کریں۔ مائیک یا آواز میں سننے کی سہولت استعمال کرنے پر براؤزر اپنی اسپیچ سروس استعمال کر سکتا ہے۔ دوائی ریڈار گفتگو یا مائیک کی ریکارڈنگ اپ لوڈ نہیں کرتا۔"),
+    ],
+    [
       tr("About DawaiRadar", "دوائی ریڈار کے بارے میں"),
       tr("DawaiRadar is headquartered in Peshawar, Khyber Pakhtunkhwa. We serve patients across Pakistan, with pharmacy coverage live in Peshawar and city requests open nationwide.",
         "دوائی ریڈار کا مرکزی دفتر پشاور، خیبر پختونخوا میں ہے۔ ہم پورے پاکستان کے مریضوں کے لیے کام کرتے ہیں۔ اسٹور کی معلومات پشاور میں دستیاب ہیں اور ملک بھر سے شہروں کی درخواستیں لی جاتی ہیں۔"),

@@ -58,15 +58,13 @@ export function StorefrontView({ storefront }: { storefront: Storefront }) {
             <address className="mt-1 text-slate-600 not-italic"><bdi>{pharmacy.address || tr("Address not provided", "پتہ درج نہیں ہے")}</bdi></address>
           </div>
         </div>
-        <div className="flex items-start gap-2.5">
+        {pharmacy.opens && pharmacy.closes && <div className="flex items-start gap-2.5">
           <Clock3 className="mt-0.5 shrink-0 text-emerald-700" size={20} aria-hidden="true" />
           <div><h2 className="font-bold">{tr("Opening hours", "اسٹور کے اوقات")}</h2>
-            {pharmacy.opens && pharmacy.closes
-              ? <p className="mt-1 text-slate-600"><bdi>{pharmacy.opens}–{pharmacy.closes}</bdi> {t.pkt}</p>
-              : <p className="mt-1 text-slate-600">{t.hoursUnknown}</p>}
+            <p className="mt-1 text-slate-600"><bdi>{pharmacy.opens}–{pharmacy.closes}</bdi> {t.pkt}</p>
             {open !== null && <span className={`pill mt-2 ${open ? "pill-stock" : "pill-neutral"}`}>{open ? tr("Open Now", "ابھی کھلا ہے") : t.closed}</span>}
           </div>
-        </div>
+        </div>}
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-2">

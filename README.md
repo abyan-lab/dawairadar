@@ -44,6 +44,12 @@ Public pharmacy profiles open from patient search results. They use the public p
 
 Search for multiple medicines with commas or newlines. Best Single-Store Matches counts each confirmed catalog item once per pharmacy. My Medicine List uses select and remove only, with per-medicine prices and call or WhatsApp actions to confirm counter availability before travel. Hospital filters use a 2 km straight-line radius when the store has confirmed coordinates and matched area descriptions otherwise.
 
+## Release 2.3.0
+
+The sitemap includes active pharmacies and uses the public home, partner, and privacy pages as its fallback. Set `NEXT_PUBLIC_SITE_URL` when deploying to a different public origin. `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION` is optional.
+
+Landmark searches show open exact matches and then open stores in the broader area. The bottom toggle reveals closed stores and those without scheduled hours. The Radar Assistant uses local matching and browser storage. Microphone and playback support depend on the browser and its speech services.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
