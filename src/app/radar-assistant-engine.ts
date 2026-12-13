@@ -16,11 +16,18 @@ const advice = [
 const medicineAliases: [string, string[]][] = [
   ["Panadol", ["panadol", "panadole", "پیناڈول", "پیناڈال"]],
   ["Brufen", ["brufen", "brofin", "brofen", "brufin", "brough fen", "بروفن", "برو فین"]],
-  ["Rigix", ["rigix", "rigex", "rigeex", "rigiks", "رِجکس", "ریجکس", "رجکس"]],
+  ["Rigix", ["rigix", "rigex", "regix", "rejects", "rigeex", "rigiks", "رِجکس", "ریجکس", "رجکس"]],
   ["Augmentin", ["augmentin", "ogmentin", "augmenten", "اگمنٹن", "آگمینٹن"]],
-  ["Risek", ["risek", "rizek", "rizec", "رائزک"]],
+  ["Risek", ["risek", "risik", "rizek", "rizec", "رائزک"]],
   ["Insulin", ["insulin", "انسولین"]],
 ];
+
+// Speech aliases are only used by the assistant's Peshawar search.
+function normalizeSpokenLocation(text: string) {
+  return text.replace(/\b(?:sadhar|sadar|sadder)\b/gi, "Saddar")
+    .replace(/\b(?:hyderabad|hayat[\s-]+abad)\b/gi, "Hayatabad")
+    .replace(/\bdab[\s-]*gari(?:[\s-]+gardens?)?\b/gi, "Dabgari Gardens");
+}
 
 export type RadarReply =
   | { kind: "emergency" | "advice" | "unknown" }
@@ -66,8 +73,8 @@ export function interpretRadarInput(input: string, catalog: Medicine[], neighbor
   if (emergency.some((pattern) => pattern.test(text))) return { kind: "emergency" };
   if (advice.some((pattern) => pattern.test(text))) return { kind: "advice" };
   const medicines = medicineMentions(locationKey(input.replace(/(\d)\.(?=\d)/g, "$1 decimal ")), catalog);
-  const place = locationMention(text, neighborhoods)?.place;
+  const place = locationMention(normalizeSpokenLocation(text), neighborhoods)?.place;
   const street = /\b(?:near|around|on)\s+(.{2,80}\b(?:street|road|lane|chowk|bazaar|bazar)\b[^,،\n]{0,28})/i.exec(input)?.[1]?.trim();
-  const area = place?.district ? place.name : street ?? place?.name ?? "";
+  const area = place?.district ? place.name : street ? normalizeSpokenLocation(street) : place?.name ?? "";
   return medicines.length || area ? { kind: "search", query: medicines.join(", ").slice(0, 200), area: area.slice(0, 100) } : { kind: "unknown" };
 }
