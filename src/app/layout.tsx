@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -13,9 +13,12 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DawaiRadar — Live Medicine Stock & DRAP Price Shield (Peshawar)",
-  description: "Find live medicine stock, pharmacy hours, and DRAP price checks across Peshawar.",
+  title: "DawaiRadar — Find Medicines and Arrange Pickup in Peshawar",
+  description: "Find nearby pharmacies, compare medicine prices with DRAP ceilings, and prepare a WhatsApp pickup order in English or Urdu.",
+  manifest: "/manifest.json",
 };
+
+export const viewport: Viewport = { colorScheme: "light", themeColor: "#f8fafc" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
@@ -23,7 +26,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-slate-950 text-slate-100">{children}</body>
+      <body className="flex min-h-full flex-col bg-background text-foreground">{children}</body>
     </html>
   );
 }
